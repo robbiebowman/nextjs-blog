@@ -353,18 +353,6 @@
   pointer-events: none;
 }
 
-/* The screenshot's own pixels for this tape: shown as it leaves and returns */
-.shotFace {
-  position: absolute;
-  inset: calc(var(--px) * -1);
-  background: url('/images/work/labhairt-case-shot.jpg') center / 100% 100%;
-  opacity: 1;
-  transition: opacity 380ms ease 60ms;
-}
-
-:global([data-stage]:not([data-stage='rest'])) .shotFace { opacity: 0; }
-:global([data-stage] [data-returning]) .shotFace { opacity: 1; transition: opacity 260ms ease 380ms; }
-
 /* Inside of the lid: the back of the card, seen through the plastic */
 .lidBack {
   transform: rotateY(180deg);

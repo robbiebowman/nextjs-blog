@@ -7,10 +7,10 @@ import { ShowcaseStage, animateTo, s3, sleep, useShowcase } from './showcase'
 
 /*
  * Psycle Counter card.
- *   Hover:        the stack in the screenshot's photo lifts out of it as a 3D
- *                 pallet, leaving the warehouse empty behind it.
- *   First click:  the pallet comes to the middle of the screen and twirls while
- *                 a scan sweeps down the stack; each face it can see gets a
+ *   Hover:        the pallet in the screenshot's photo (this same model, baked
+ *                 into an empty warehouse) lifts out of it in 3D.
+ *   First click:  the pallet comes to the middle of the screen while a scan
+ *                 sweeps down the stack; each face it can see gets a
  *                 coloured mask and label, as SAM3 does in the app, and the
  *                 count adds up as it goes.
  *   Second click: the pallet rushes the camera and we go to the repo.
@@ -58,13 +58,12 @@ function buildStack() {
 
 const STACK = buildStack()
 const LAYER_COUNTS = LAYERS.map((l) => l.rows.length * ACROSS.length) // bottom up
-// Where the stack sits in the screenshot (px of the 1364px-wide image), and its
-// size in box units as the rest pose shows it
+// Where the pallet sits in the screenshot (px of the 1364px-wide image) and how
+// tall it is there. The card's image has this model baked in at exactly this
+// pose, masks lit, so the live one can take its place without a seam.
 const SHOT_W = 1364
-const PHOTO_STACK = { x: 482, y: 884, w: 378, h: 317 }
+const PHOTO_STACK = { x: 482, y: 884, h: 317 }
 const STACK_SPAN = { h: 2.7 }
-// The photo's boxes are wider than ours: stretched at rest, eased out as it lifts
-const PHOTO_STRETCH = 1.45
 const PHOTO_VIEW = 'rotateX(-6deg) rotateY(-10deg)'
 
 const u = (n) => `calc(var(--b) * ${n})`
@@ -116,7 +115,6 @@ function Pallet() {
 export default function PsycleVisual({ project, launchRef, priority }) {
   const imgRef = useRef(null)
   const appearRef = useRef(null)
-  const spinRef = useRef(null)
   const scanRef = useRef(null)
   const tiltRef = useRef(null)
   const kickTilt = useRef(null)
@@ -146,16 +144,21 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     sc.stageRef.current?.querySelectorAll('[data-lit]').forEach((m) => delete m.dataset.lit)
   }
 
-  // Twirl, scan and count all at once: each layer lights up as the scan passes it
+  // As the baked image shows it: every mask lit, with no fade
+  const lightAllMasks = () => {
+    const stage = sc.stageRef.current
+    stage.dataset.instant = ''
+    stage.querySelectorAll('[data-mask-layer]').forEach((m) => { m.dataset.lit = '' })
+    stage.getBoundingClientRect()
+    delete stage.dataset.instant
+  }
+
+  // Scan and count at once: each layer lights up as the scan passes it
   const analyse = async () => {
     const me = ++run.current
     const alive = () => run.current === me
     clearMasks()
     setHud({ show: true, faces: 0, estimate: 0, layers: 0, status: 'Segmenting faces' })
-    spinRef.current.getAnimations().forEach((a) => a.cancel())
-    spinRef.current.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }], {
-      duration: 1500, easing: 'cubic-bezier(0.5, 0, 0.25, 1)',
-    })
     const top = DECK_TOP - LAYERS.length * LAYER_H - 0.15
     const scan = scanRef.current.animate(
       [
@@ -223,13 +226,12 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       const stackX = panel.left + panel.width * 0.09 + PHOTO_STACK.x * px
       const stackY = panel.top + panel.height * 0.12 + PHOTO_STACK.y * px
       const kRest = (px * PHOTO_STACK.h) / (b * STACK_SPAN.h)
-      const kLift = (kRest + kBox) / 2
       return {
         W, H,
         enterDuration: 850,
         leaveDuration: 650,
-        rest: `translate3d(${stackX - ax}px, ${stackY - ay}px, 0px) scale3d(${kRest * PHOTO_STRETCH}, ${kRest}, ${kRest}) ${PHOTO_VIEW}`,
-        lift: `translate3d(${(stackX - ax) * 0.5}px, ${(stackY - ay) * 0.5 - panel.height * 0.06}px, ${H * 0.15}px) scale3d(${kLift * 1.1}, ${kLift}, ${kLift}) rotateX(-14deg) rotateY(-24deg)`,
+        rest: `translate3d(${stackX - ax}px, ${stackY - ay}px, 0px) ${s3(kRest)} ${PHOTO_VIEW}`,
+        lift: `translate3d(${(stackX - ax) * 0.5}px, ${(stackY - ay) * 0.5 - panel.height * 0.06}px, ${H * 0.15}px) ${s3((kRest + kBox) / 2)} rotateX(-14deg) rotateY(-24deg)`,
         box: `translate3d(0px, 0px, 0px) ${s3(kBox)} ${view}`,
         pop: `translate3d(${toScreen[0] * 0.45}px, ${toScreen[1] * 0.45 - vh * 0.05}px, ${H * 0.25}px) ${s3((kBox + 1) / 2)} rotateX(-30deg) rotateY(-60deg)`,
         screen: `translate3d(${toScreen[0]}px, ${toScreen[1]}px, 0px) ${view}`,
@@ -245,8 +247,19 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     },
     hooks: {
       // Turning with the mouse waits until the pallet is clear of the photo
-      enter: () => { if (sc.stageRef.current.dataset.stage !== 'focus') settleTilt(600) },
-      leave: () => { tilt.current.target = { x: 0, y: 0 }; tilt.current.from = Infinity; kickTilt.current?.() },
+      // Out of the photo with its masks on, which fade as it rises
+      enter: () => {
+        settleTilt(600)
+        lightAllMasks()
+        sleep(250).then(() => { if (sc.stageRef.current?.dataset.stage === 'out') clearMasks() })
+      },
+      // and back in with them on again, to land as the photo shows it
+      leave: () => {
+        tilt.current.target = { x: 0, y: 0 }
+        tilt.current.from = Infinity
+        kickTilt.current?.()
+        sc.stageRef.current.querySelectorAll('[data-mask-layer]').forEach((m) => { m.dataset.lit = '' })
+      },
       // Start counting on the way to the middle rather than after arriving
       focus: () => { sleep(350).then(() => { if (sc.stageRef.current?.dataset.stage === 'focus') analyse() }) },
       beforeUnfocus: async () => {
@@ -377,7 +390,6 @@ export default function PsycleVisual({ project, launchRef, priority }) {
         <div className={`${styles.world} ${showcase.bob}`}>
           <div ref={appearRef} className={styles.spin}>
           <div ref={tiltRef} className={styles.spin}>
-          <div ref={spinRef} className={styles.spin}>
             <Pallet />
             {STACK.map((box) => {
               const i = boxIndex++
@@ -408,7 +420,6 @@ export default function PsycleVisual({ project, launchRef, priority }) {
               )
             })}
             <div ref={scanRef} className={styles.scan} />
-          </div>
           </div>
           </div>
         </div>

@@ -182,6 +182,16 @@ export default function RecipeBookVisual({ project, launchRef, priority }) {
           priority={priority}
           className={styles.cover}
         />
+        <Image
+          src={project.restImage}
+          width={962}
+          height={1332}
+          alt=""
+          aria-hidden="true"
+          sizes="(max-width: 760px) 70vw, 30vw"
+          priority={priority}
+          className={styles.rest}
+        />
       </a>
       <ShowcaseStage sc={sc} label={`${project.title}`} action="See the source on GitHub" closeLabel="Close the book">
         <div className={`${styles.book} ${showcase.bob}`}>

@@ -141,13 +141,7 @@ export default function LabhairtVisual({ project, launchRef, priority }) {
     reset: (g) => {
       lidRef.current.style.transform = g.lidClosed
       slotRef.current.style.transform = g.tapeIn
-      delete sc.objectRef.current.dataset.returning
       setLaunch(null)
-    },
-    hooks: {
-      enter: () => { delete sc.objectRef.current.dataset.returning },
-      // Fade back to the screenshot's own pixels as it settles into place
-      leave: () => { sc.objectRef.current.dataset.returning = '' },
     },
     // Second click: open the case, out comes the tape, and away we go
     onOpen: async (g) => {
@@ -213,8 +207,6 @@ export default function LabhairtVisual({ project, launchRef, priority }) {
               </div>
               <span className={styles.hinge} />
               <span className={styles.glare} />
-              {/* The tape exactly as the screenshot shows it, so lifting it out is seamless */}
-              <span className={styles.shotFace} />
             </div>
             <div className={styles.lidBack}><span /></div>
           </div>

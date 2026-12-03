@@ -21,7 +21,22 @@
 }
 
 /* The 3D book takes its place while it's up */
-.panel[data-panel='out'] .cover { opacity: 0; }
+/* The cover only sets the size and place the 3D book measures. What shows is
+   rest: that same book, rendered at its rest pose with its shadow, 10% of the
+   cover's height of margin all round */
+.cover { opacity: 0; }
+
+.rest {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: auto;
+  height: calc(78% * 1.2);
+  max-width: none;
+  transform: translate(-50%, -50%);
+}
+
+.panel[data-panel='out'] .rest { opacity: 0; }
 
 /* ---------- The book: spine on the left at x = 0, front board at z = +d/2 ---------- */
 
