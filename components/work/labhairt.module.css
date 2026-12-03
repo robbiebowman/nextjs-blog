@@ -1,0 +1,537 @@
+/* ---------- The image box ---------- */
+
+.panel {
+  position: relative;
+  display: block;
+  height: clamp(16rem, 34vw, 27rem);
+  border-radius: 1rem;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.shot {
+  position: absolute;
+  left: 9%;
+  top: 12%;
+  width: 91%;
+  max-width: none;
+  height: auto;
+  border-radius: 0.6rem 0 0 0;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.35);
+  transition: filter 500ms ease;
+}
+
+/* The empty spot in the row once the tape has been taken out */
+.gap {
+  position: absolute;
+  left: var(--gap-left);
+  top: var(--gap-top);
+  width: var(--gap-w);
+  height: var(--gap-h);
+  background: #dad4be;
+  border-radius: 2px;
+  box-shadow: inset 0 0 6px rgba(70, 60, 35, 0.18);
+  opacity: 0;
+  transition: filter 500ms ease;
+}
+
+.panel[data-state='out'] .gap { opacity: 1; }
+
+.panel[data-state='out'] .shot,
+.panel[data-state='out'] .gap {
+  filter: saturate(0.85) brightness(0.92) blur(1.2px);
+}
+
+/* ---------- The 3D stage (fixed, above the page) ---------- */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  perspective: 1600px;
+  pointer-events: none;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(52, 28, 36, 0.36);
+  -webkit-backdrop-filter: blur(14px) saturate(115%);
+  backdrop-filter: blur(14px) saturate(115%);
+  opacity: 0;
+  transition: opacity 650ms ease;
+}
+
+:global([data-theme='night']) .backdrop {
+  background: rgba(5, 8, 22, 0.55);
+}
+
+.stage[data-state='focus'] .backdrop,
+.stage[data-state='open'] .backdrop,
+.stage[data-state='launch'] .backdrop {
+  opacity: 1;
+}
+
+.stage[data-state='focus'] .backdrop { pointer-events: auto; }
+
+/* ---------- The case: a clear Norelco-style box, sized in units of
+   --px (the case is 162 × 238 of them, like the tape in the screenshot) ---------- */
+
+.case {
+  --px: calc(var(--w) / 162);
+  --cover-bg: #e6b64b;
+  --cover-text: #6b2030;
+  --cover-accent: #b33236;
+  --mono: 'Courier New', monospace;
+  position: absolute;
+  width: var(--w);
+  height: var(--h);
+  transform-style: preserve-3d;
+  visibility: hidden;
+}
+
+.stage:not([data-state='shelf']) .case { visibility: visible; }
+.stage[data-state='focus'] .case { pointer-events: auto; cursor: pointer; }
+
+.caseInner {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.stage[data-state='out'] .caseInner,
+.stage[data-state='focus'] .caseInner {
+  animation: bob 5.5s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotateZ(0deg); }
+  50% { transform: translate3d(0, -1.2%, 0) rotateZ(-0.7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caseInner { animation: none !important; }
+}
+
+.back,
+.tray,
+.slot,
+.spine,
+.edgeRight,
+.edgeTop,
+.edgeBottom,
+.lid {
+  position: absolute;
+  backface-visibility: hidden;
+}
+
+/* Back of the case: smoked plastic with the dark tray behind it */
+.back {
+  inset: 0;
+  transform: translateZ(calc(var(--d) * -0.5)) rotateY(180deg);
+  border-radius: calc(var(--px) * 4);
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.16) 0 20%, transparent 34%, transparent 70%, rgba(255, 255, 255, 0.08) 80%, transparent 90%),
+    radial-gradient(90% 70% at 50% 45%, #50524a, #24251f);
+  box-shadow: inset 0 0 0 var(--px) rgba(255, 255, 255, 0.35), inset 0 0 0 calc(var(--px) * 4) rgba(200, 204, 192, 0.35);
+}
+
+/* Under the lid: the tray the cassette sits in */
+.tray {
+  left: calc(var(--px) * 12);
+  top: calc(var(--px) * 5);
+  right: calc(var(--px) * 6);
+  bottom: calc(var(--px) * 6);
+  transform: translateZ(calc(var(--d) * -0.5 + 1px));
+  border-radius: calc(var(--px) * 2);
+  background: radial-gradient(90% 70% at 40% 40%, #4a4c45, #1f201c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4), inset calc(var(--px) * 3) 0 calc(var(--px) * 6) rgba(0, 0, 0, 0.5);
+}
+
+.slot {
+  left: calc((var(--w) - var(--cw)) / 2 + var(--px) * 3);
+  top: calc((var(--h) - var(--ch)) / 2);
+  width: var(--cw);
+  height: var(--ch);
+  transform-style: preserve-3d;
+  filter: drop-shadow(calc(var(--px) * -2) calc(var(--px) * 3) calc(var(--px) * 3) rgba(0, 0, 0, 0.55));
+}
+
+.stage[data-state='launch'] .slot { visibility: hidden; }
+
+/* Hinge side: the card's spine behind clear plastic, end walls top and bottom */
+.spine {
+  left: calc((var(--w) - var(--d)) / 2);
+  width: var(--d);
+  height: 100%;
+  transform: rotateY(-90deg) translateZ(calc(var(--w) / 2));
+  padding: calc(var(--px) * 9) calc(var(--px) * 3);
+  border-radius: calc(var(--px) * 3);
+  background:
+    linear-gradient(#f1f2eaee, #c3c6ba calc(var(--px) * 3), #d6d9ce calc(var(--px) * 7), #a9ac9f calc(var(--px) * 9), transparent calc(var(--px) * 9) calc(100% - var(--px) * 9), #a9ac9f calc(100% - var(--px) * 9), #d6d9ce calc(100% - var(--px) * 7), #c3c6ba calc(100% - var(--px) * 3), #8e9185),
+    linear-gradient(90deg, #b7baae, #e4e6dc 30%, #cfd2c6 70%, #a3a699);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.spine::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent 14%, rgba(255, 255, 255, 0.28) 30%, rgba(255, 255, 255, 0.07) 42%, transparent 52%, transparent 80%, rgba(255, 255, 255, 0.12) 88%, transparent);
+  pointer-events: none;
+}
+
+.spineInsert {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  overflow: hidden;
+  color: var(--cover-text);
+  background: var(--cover-bg);
+  border: 1px solid var(--cover-accent);
+  box-shadow: inset 0 0 calc(var(--px) * 3) rgba(58, 42, 20, 0.2);
+}
+
+.spineBrand {
+  padding-top: calc(var(--px) * 2);
+  font-family: var(--font-cover), sans-serif;
+  font-size: calc(var(--px) * 3.6);
+  line-height: 1;
+}
+
+.spineTitle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  writing-mode: vertical-rl;
+  font-family: var(--font-cover), 'Arial Narrow', sans-serif;
+  justify-content: center;
+  font-size: calc(var(--px) * 9.5);
+  line-height: 0.95;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.spineTitle span { margin-top: 0.3em; font-size: 0.8em; }
+
+.spineCode {
+  width: 100%;
+  padding: calc(var(--px) * 2) 0;
+  border-top: calc(var(--px) * 2) solid var(--cover-accent);
+  text-align: center;
+  font: 700 calc(var(--px) * 3.6) / 1 var(--mono);
+}
+
+/* The opening side, top and bottom: clear plastic, with the card's edge just
+   behind the lid and the dark cassette further in */
+.edgeRight {
+  left: calc((var(--w) - var(--d)) / 2);
+  width: var(--d);
+  height: 100%;
+  transform: rotateY(90deg) translateZ(calc(var(--w) / 2));
+  border-radius: calc(var(--px) * 2);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5), transparent 4%, transparent 96%, rgba(0, 0, 0, 0.2)),
+    linear-gradient(90deg, #f1f2ea 0 7%, #bfc2b6 7% 10%, var(--cover-bg) 10% 22%, #c9ccc0 22% 27%, #3b3c36 27% 82%, #8d9084 82% 88%, #c4c7bb 88%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.edgeTop,
+.edgeBottom {
+  top: calc((var(--h) - var(--d)) / 2);
+  width: 100%;
+  height: var(--d);
+  border-radius: calc(var(--px) * 2);
+}
+
+.edgeTop {
+  transform: rotateX(90deg) translateZ(calc(var(--h) / 2));
+  background:
+    linear-gradient(90deg, rgba(90, 92, 82, 0.55) 0 calc(var(--px) * 11), transparent calc(var(--px) * 11)),
+    linear-gradient(0deg, #f1f2ea 0 7%, #bfc2b6 7% 10%, var(--cover-accent) 10% 16%, var(--cover-bg) 16% 24%, #c9ccc0 24% 29%, #3b3c36 29% 82%, #8d9084 82% 88%, #c4c7bb 88%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.edgeBottom {
+  transform: rotateX(-90deg) translateZ(calc(var(--h) / 2));
+  background:
+    linear-gradient(90deg, rgba(90, 92, 82, 0.55) 0 calc(var(--px) * 11), transparent calc(var(--px) * 11)),
+    linear-gradient(180deg, #e2e4da 0 7%, #afb2a6 7% 10%, var(--cover-bg) 10% 22%, #b9bcb0 22% 27%, #2c2d28 27% 82%, #7d8074 82% 88%, #a9ac9f 88%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+/* The lid, hinged on the left: the printed card behind clear plastic */
+.lid {
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  backface-visibility: visible;
+}
+
+.lidFront,
+.lidBack {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.lidFront {
+  padding: calc(var(--px) * 4) calc(var(--px) * 5) calc(var(--px) * 5) calc(var(--px) * 11);
+  border: var(--px) solid rgba(91, 92, 82, 0.58);
+  border-radius: calc(var(--px) * 4);
+  background: linear-gradient(100deg, #e9ebe2e0, #c5c8bcd0 9%, #dcdfd5c8 14%, #cfd2c7c8 60%, #bfc2b6d8);
+  box-shadow:
+    inset 0 var(--px) #fffc,
+    inset var(--px) 0 #fff8,
+    inset 0 calc(var(--px) * -1) #6e6f6266,
+    inset calc(var(--px) * -1) 0 #6e6f6255;
+}
+
+.insert {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  color: var(--cover-text);
+  background: var(--cover-bg);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.13), 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* Printed card: paper grain and a faint darkening toward the trimmed edges */
+.insert::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .2 0 0 0 0 .17 0 0 0 0 .1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120% 90% at 50% 45%, transparent 62%, rgba(58, 42, 20, 0.14));
+  mix-blend-mode: multiply;
+  opacity: 0.55;
+}
+
+.imprint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--px) * 7) calc(var(--px) * 9);
+  border-bottom: max(1px, calc(var(--px) * 0.7)) solid var(--cover-accent);
+}
+
+.imprint strong {
+  font-family: var(--font-cover), sans-serif;
+  font-size: calc(var(--px) * 9.5);
+  line-height: 1;
+}
+
+.imprint span {
+  font-family: var(--mono);
+  font-size: calc(var(--px) * 4.6);
+  letter-spacing: -0.03em;
+}
+
+.title {
+  padding: calc(var(--px) * 10) calc(var(--px) * 10) calc(var(--px) * 8);
+  font-family: var(--font-cover), 'Arial Narrow', sans-serif;
+  font-size: calc(var(--px) * 25);
+  line-height: 0.96;
+  text-transform: uppercase;
+}
+
+.title span { display: block; }
+
+.scene {
+  position: relative;
+  flex: 1;
+  background: url('/images/work/labhairt-es-cover.jpg') center / cover;
+}
+
+/* A light halftone screen so the artwork reads as print */
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(42, 32, 20, 0.2) 0 calc(var(--px) * 0.55), transparent calc(var(--px) * 0.9)) 0 0 / calc(var(--px) * 3) calc(var(--px) * 3);
+  mix-blend-mode: multiply;
+  opacity: 0.5;
+}
+
+.label { padding: calc(var(--px) * 6) calc(var(--px) * 8) calc(var(--px) * 7); }
+
+.stripes {
+  display: block;
+  height: calc(var(--px) * 5.5);
+  margin-bottom: calc(var(--px) * 5);
+  background: linear-gradient(90deg, var(--cover-accent) 0 76%, var(--cover-bg) 76% 80%, var(--cover-text) 80% 100%);
+}
+
+.catalogue {
+  display: flex;
+  justify-content: space-between;
+  font: 700 calc(var(--px) * 7.6) / 1.3 var(--mono);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.level {
+  display: block;
+  margin-top: calc(var(--px) * 3);
+  font: 700 calc(var(--px) * 6.6) / 1.3 var(--mono);
+  text-transform: uppercase;
+}
+
+/* Hinge knuckles down the spine edge */
+.hinge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--px) * 10);
+  border-right: 1px solid rgba(93, 95, 84, 0.45);
+  border-radius: calc(var(--px) * 4) 0 0 calc(var(--px) * 4);
+  background:
+    linear-gradient(90deg, #fff6, #fff0 30%, #4a4c4314 70%, #fff3) 0 0 / 100% 100%,
+    linear-gradient(#80827698, #d7d9cf 30%, #8b8d82) calc(var(--px) * 2) 7% / calc(var(--px) * 6) 9% no-repeat,
+    linear-gradient(#80827698, #d7d9cf 30%, #8b8d82) calc(var(--px) * 2) 84% / calc(var(--px) * 6) 9% no-repeat;
+}
+
+/* Glare on the lid, and a bright edge where the light catches the rim */
+.glare {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--px) * 3);
+  background:
+    linear-gradient(118deg, transparent 0 30%, rgba(255, 255, 255, 0.24) 37%, rgba(255, 255, 255, 0.05) 46%, transparent 52%, transparent 70%, rgba(255, 255, 255, 0.1) 76%, transparent 81%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 22%);
+  pointer-events: none;
+}
+
+/* The screenshot's own pixels for this tape: shown as it leaves and returns */
+.shotFace {
+  position: absolute;
+  inset: calc(var(--px) * -1);
+  background: url('/images/work/labhairt-case-shot.jpg') center / 100% 100%;
+  opacity: 1;
+  transition: opacity 380ms ease 60ms;
+}
+
+.stage:not([data-state='shelf']) .shotFace { opacity: 0; }
+.stage .case[data-returning] .shotFace { opacity: 1; transition: opacity 260ms ease 380ms; }
+
+/* Inside of the lid: the back of the card, seen through the plastic */
+.lidBack {
+  transform: rotateY(180deg);
+  border-radius: calc(var(--px) * 3);
+  background:
+    linear-gradient(100deg, rgba(255, 255, 255, 0.23), transparent 30%, rgba(255, 255, 255, 0.08) 60%, transparent),
+    linear-gradient(var(--cover-bg), var(--cover-bg)) right / calc(var(--px) * 9) 100% no-repeat,
+    linear-gradient(#efe7d1, #e2d8bf);
+  box-shadow: inset 0 0 0 var(--px) rgba(107, 108, 96, 0.4), inset 0 0 0 calc(var(--px) * 4) rgba(233, 235, 226, 0.67);
+}
+
+.lidBack > span {
+  position: absolute;
+  inset: 16% 22% 16% 18%;
+  background: repeating-linear-gradient(transparent 0 calc(var(--px) * 9), rgba(89, 89, 76, 0.2) calc(var(--px) * 9) calc(var(--px) * 10));
+}
+
+/* ---------- Focus-mode controls ---------- */
+
+.caption,
+.close {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.stage[data-state='focus'] .caption,
+.stage[data-state='focus'] .close {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 450ms;
+}
+
+.caption {
+  left: 50%;
+  bottom: max(5vh, 1.5rem);
+  transform: translateX(-50%);
+}
+
+.openButton,
+.close {
+  font: inherit;
+  color: #fff8ef;
+  background: rgba(255, 248, 239, 0.12);
+  border: 1px solid rgba(255, 248, 239, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.openButton {
+  padding: 0.75rem 1.25rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.close {
+  top: 1.25rem;
+  right: 1.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.openButton:hover,
+.close:hover { background: rgba(255, 248, 239, 0.24); }
+
+/* ---------- The cassette ---------- */
+
+.cassette {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.hub {
+  animation: reel linear infinite;
+  animation-play-state: paused;
+}
+
+.cassette[data-playing] .hub { animation-play-state: running; }
+
+@keyframes reel { to { rotate: -360deg; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hub { animation: none; }
+}
+
+/* ---------- The hand-off: Labhairt's paper fades in as the tape flies past ---------- */
+
+.launchLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+
+.launchBg {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.launchTape {
+  position: absolute;
+  transform-origin: center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.3));
+}

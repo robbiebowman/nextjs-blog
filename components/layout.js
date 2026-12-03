@@ -1,13 +1,10 @@
 import Head from 'next/head'
-import Image from 'next/image'
-import styles from './layout.module.css'
-import utilStyles from '../styles/utils.module.css'
 import Link from 'next/link'
 import { SpeedInsights } from "@vercel/speed-insights/next"
-import React, { useState } from 'react';
-import { CSSTransition, SwitchTransition } from 'react-transition-group'
-import { createGlobalStyle } from "styled-components";
-import { config, dom } from "@fortawesome/fontawesome-svg-core";
+import React, { useEffect, useState } from 'react'
+import { createGlobalStyle } from "styled-components"
+import { config, dom } from "@fortawesome/fontawesome-svg-core"
+import styles from './layout.module.css'
 
 config.autoAddCss = false;
 const GlobalStyles = createGlobalStyle`
@@ -15,84 +12,99 @@ const GlobalStyles = createGlobalStyle`
 `;
 
 const name = 'Robbie Bowman'
-export const siteTitle = 'Robbie Bowman dot com'
+export const siteTitle = 'Robbie Bowman'
 
 const emailPortionA = 'robbiebo'
 const emailPortionB = 'wman'
 const emailPortionC = '@gmail.com'
 
-export default function Layout({ children, home }) {
+function EmailLink() {
     const [showEmail, setShowEmail] = useState(false)
+    if (showEmail) {
+        const address = `${emailPortionA}${emailPortionB}${emailPortionC}`
+        return <a href={`mailto:${address}`}>{address}</a>
+    }
     return (
-        <div className={styles.container}>
+        <button type="button" className={styles.linkButton} onClick={() => setShowEmail(true)}>
+            Email
+        </button>
+    )
+}
+
+function ThemeToggle() {
+    const [theme, setTheme] = useState(null)
+
+    useEffect(() => {
+        setTheme(document.documentElement.dataset.theme || 'day')
+    }, [])
+
+    const toggle = () => {
+        const next = theme === 'night' ? 'day' : 'night'
+        document.documentElement.dataset.theme = next
+        try { localStorage.setItem('theme', next) } catch (e) {}
+        setTheme(next)
+    }
+
+    const night = theme === 'night'
+    return (
+        <button
+            type="button"
+            className={styles.themeToggle}
+            onClick={toggle}
+            aria-label={night ? 'Switch to day' : 'Switch to night'}
+            title={night ? 'Day' : 'Night'}
+        >
+            {night ? (
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                    <circle cx="12" cy="12" r="4.2" />
+                    <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" />
+                </svg>
+            ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+                </svg>
+            )}
+        </button>
+    )
+}
+
+export default function Layout({ children, home }) {
+    return (
+        <div className={styles.shell}>
             <Head>
                 <link rel="icon" href="/images/favicon.ico" />
-                <meta
-                    property="og:image"
-                    content={`https://og-image.vercel.app/${encodeURI(
-                        siteTitle
-                    )}.png?theme=light&md=0&fontSize=75px&images=https%3A%2F%2Fassets.vercel.com%2Fimage%2Fupload%2Ffront%2Fassets%2Fdesign%2Fnextjs-black-logo.svg`}
-                />
+                <meta property="og:image" content="/images/social-preview.png" />
                 <meta name="og:title" content={siteTitle} />
                 <meta name="twitter:card" content="summary_large_image" />
             </Head>
-            <SpeedInsights/>
-            <header className={styles.header}>
+            <SpeedInsights />
+            <GlobalStyles />
 
-                <GlobalStyles />
-                <div className={styles.avatarContainer}>
-                    <Link href="/">
-                        <Image
-                            priority
-                            src="/images/portrait.png"
-                            className={utilStyles.borderCircle}
-                            height={108}
-                            width={108}
-                            alt={name}
-                        />
-                    </Link>
-                    <h2 className={utilStyles.headingLg}>
-                        <Link href="/">
-                            <span className={utilStyles.colorInherit}>{name}</span>
-                        </Link>
-                    </h2>
-                </div>
-                <div className={styles.headerLinks}>
-                    <Link href="https://github.com/robbiebowman/">
-                        <div><div className={styles.socialIcon}><Image src="/images/github.webp" height={14} width={14} alt="Github icon" /></div>Github</div>
-                    </Link>
-
-                    <div>
-                        <div className={styles.socialIcon}>
-                            <Image src="/images/gmail.webp" height={14} width={14} alt="Gmail icon" />
-                        </div>
-                        <div className={styles.emailBox}>
-
-                            <SwitchTransition>
-                                <CSSTransition
-                                    key={showEmail}
-                                    addEndListener={(node, done) => {
-                                        node.addEventListener("transitionend", done, false);
-                                    }}
-                                    classNames="fade">
-                                    <span>
-                                        {showEmail
-                                            ? `${emailPortionA}${emailPortionB}${emailPortionC}`
-                                            : <a onClick={() => setShowEmail(true)}>Email</a>}
-                                    </span>
-                                </CSSTransition>
-                            </SwitchTransition>
-                        </div>
-                    </div>
-                    <Link href="https://www.linkedin.com/in/robbie-bowman/">
-                        <div><div className={styles.socialIcon}><Image src="/images/linkedin.webp" height={14} width={14} alt="LinkedIn icon" /></div>LinkedIn</div>
-                    </Link>
-                    <Link href="https://www.instagram.com/robbiebowman/">
-                        <div><div className={styles.socialIcon}><Image src="/images/instagram.webp" height={14} width={14} alt="Instagram icon" /></div>Instagram</div>
-                    </Link>
+            <header className={home ? `${styles.header} ${styles.overlay}` : styles.header}>
+                <div className={styles.bar}>
+                    <Link href="/" className={styles.wordmark}>{name}</Link>
+                    <nav className={styles.nav} aria-label="Main">
+                        <Link href="/#work">Work</Link>
+                        <Link href="/#games">Games</Link>
+                        <a href="https://github.com/robbiebowman/">GitHub</a>
+                        <ThemeToggle />
+                    </nav>
                 </div>
             </header>
-            <main className={styles.mainContent}>{children}</main>
+
+            <main className={home ? styles.homeMain : styles.pageMain}>{children}</main>
+
+            <footer className={home ? `${styles.footer} ${styles.glassFooter}` : styles.footer}>
+                <div className={styles.bar}>
+                    <span className={styles.muted}>I write code for fun. It's also my job.</span>
+                    <nav className={styles.footerLinks} aria-label="Contact">
+                        <EmailLink />
+                        <a href="https://github.com/robbiebowman/">GitHub</a>
+                        <a href="https://www.linkedin.com/in/robbie-bowman/">LinkedIn</a>
+                        <a href="https://www.instagram.com/robbiebowman/">Instagram</a>
+                    </nav>
+                </div>
+            </footer>
         </div>
     )
 }

@@ -1,0 +1,330 @@
+.section {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+/* The sky sits behind everything; the page slides over it */
+.sky {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  display: block;
+  background: linear-gradient(to bottom, #66689c, #e79a86 55%, #ffd0a0);
+}
+
+[data-theme='night'] .sky {
+  background: linear-gradient(to bottom, #04060f, #10152c 60%, #1f2644);
+}
+
+.hero {
+  position: relative;
+  z-index: 1;
+  height: 100vh;
+  height: 100svh;
+  min-height: 32rem;
+  display: flex;
+  align-items: flex-end;
+  color: #fff8ef;
+}
+
+.heroInner {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1.5rem clamp(3rem, 11vh, 7rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.sentinel {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(3rem, 8.5vw, 7.5rem);
+  line-height: 0.96;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 40px rgba(70, 30, 45, 0.35);
+  animation: rise 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) 1.3s both;
+}
+
+.headline em {
+  color: rgba(255, 238, 222, 0.85);
+}
+
+.scrollCue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1.1rem;
+  font-size: 0.94rem;
+  color: inherit;
+  border: 1px solid rgba(255, 248, 239, 0.55);
+  border-radius: 999px;
+  background: rgba(255, 248, 239, 0.08);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 2.3s both;
+}
+
+.scrollCue:hover {
+  color: inherit;
+  text-decoration: none;
+  background: rgba(255, 248, 239, 0.18);
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headline,
+  .scrollCue { animation: none; }
+}
+
+/* Content floats on the sky; each block is a frosted-glass panel */
+.content {
+  position: relative;
+  z-index: 1;
+  padding-top: 2rem;
+}
+
+.glass,
+.card,
+.glassPanel,
+.label {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+
+.glassPanel {
+  border-radius: 1.5rem;
+  padding: 1.5rem 1.5rem 0.75rem;
+}
+
+.panelLabel {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.section {
+  position: relative;
+  z-index: 1;
+  padding-bottom: 5rem;
+}
+
+.label {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  margin: 0 0 1.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Work grid: wide / narrow cards alternate */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2rem 1.5rem;
+}
+
+.wide { grid-column: span 7; }
+.narrow { grid-column: span 5; }
+
+@media (max-width: 760px) {
+  .wide,
+  .narrow { grid-column: 1 / -1; }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border-radius: 1.6rem;
+}
+
+.visualLink {
+  display: block;
+}
+
+.panel {
+  position: relative;
+  height: clamp(16rem, 34vw, 27rem);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.shot {
+  position: absolute;
+  height: auto;
+  transition: transform 450ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Screenshots peek up from the bottom of their panel */
+.screen .shot {
+  left: 9%;
+  top: 12%;
+  width: 91%;
+  max-width: none;
+  border-radius: 0.6rem 0 0 0;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.35);
+}
+
+/* The recipe book sits like an object on a table */
+.book .shot {
+  left: 50%;
+  top: 50%;
+  width: auto;
+  height: 78%;
+  transform: translate(-50%, -50%);
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: 0 24px 40px -14px rgba(0, 0, 0, 0.6), inset 4px 0 0 rgba(0, 0, 0, 0.2);
+}
+
+.card:hover .screen .shot { transform: translate(-1.5%, -2%); }
+.card:hover .book .shot { transform: translate(-50%, -52%) rotate(-1.5deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .shot { transition: none; }
+}
+
+.cardText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0 0.6rem 0.6rem;
+}
+
+.cardHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cardTitle {
+  margin: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+  font-size: 1.9rem;
+  line-height: 1.1;
+}
+
+.cardLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.4rem 0;
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.cardLink:hover {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.arrow { transition: transform 200ms ease; }
+.cardLink:hover .arrow { transform: translate(2px, -2px); }
+
+.cardBlurb {
+  margin: 0;
+  max-width: 34rem;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.stack li {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--chip);
+  border-radius: 999px;
+}
+
+/* Games and tools: compact, secondary */
+.extras {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 3rem;
+}
+
+@media (max-width: 760px) {
+  .extras { grid-template-columns: minmax(0, 1fr); }
+}
+
+.smallList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  column-gap: 1.5rem;
+}
+
+.smallList li {
+  border-top: 1px solid var(--glass-rule);
+}
+
+.smallItem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.9rem 0;
+  color: var(--ink);
+}
+
+.smallItem:hover {
+  text-decoration: none;
+}
+
+.smallItem:hover .smallTitle {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.smallTitle {
+  font-weight: 500;
+}
+
+.smallBlurb {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
