@@ -25,13 +25,19 @@
 
 .shotEmpty {
   opacity: 0;
-  transition: opacity 120ms linear, filter 500ms ease;
+  /* Back to rest it goes at once: the 3D pallet hides in the same frame and
+     the card's image already shows it in place */
+  transition: filter 500ms ease;
 }
 
-/* The pallet covers the photo's stack, so the empty warehouse can show at once;
-   then the screenshot settles back a little while the pallet comes up */
-.panel[data-panel='out'] .shotEmpty { opacity: 1; }
+/* The pallet covers its spot in the photo, so the empty warehouse can show at
+   once; then the screenshot settles back a little while the pallet comes up */
+.panel[data-panel='out'] .shotEmpty {
+  opacity: 1;
+  transition: opacity 120ms linear, filter 500ms ease;
+}
 .panel[data-panel='out'] .shot { filter: brightness(0.72) saturate(0.85); transition-delay: 250ms; }
+.panel[data-panel='out'][data-returning] .shot { filter: none; transition-delay: 0ms; }
 
 /* ---------- The 3D world: origin at the middle of the stack ---------- */
 

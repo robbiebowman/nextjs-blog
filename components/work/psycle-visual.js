@@ -234,12 +234,18 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       clearMasks()
       setLaunch(false)
       settleTilt(0)
+      delete sc.panelRef.current.dataset.returning
       setHud((h) => ({ ...h, show: false }))
     },
     hooks: {
       // Turning with the mouse waits until the pallet is clear of the photo
-      enter: () => settleTilt(600),
+      enter: () => {
+        delete sc.panelRef.current.dataset.returning
+        settleTilt(600)
+      },
+      // Undim the screenshot on the way back, so it lands matching the pallet
       leave: () => {
+        sc.panelRef.current.dataset.returning = ''
         tilt.current.target = { x: 0, y: 0 }
         tilt.current.from = Infinity
         kickTilt.current?.()
