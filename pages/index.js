@@ -45,6 +45,8 @@ const work = [
     image: '/images/work/psycle-counter.jpg',
     width: 1364,
     height: 1231,
+    href: 'https://github.com/robbiebowman/psycle-counter',
+    linkLabel: 'Source',
     panel: '#1c2040',
     variant: 'screen',
     span: 'narrow',

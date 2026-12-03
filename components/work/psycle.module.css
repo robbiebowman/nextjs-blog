@@ -226,3 +226,9 @@
   color: #f5a524;
   min-height: 1em;
 }
+
+:global([data-stage='launch']) .hud {
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition-duration: 250ms;
+}

@@ -1,17 +1,19 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import styles from './psycle.module.css'
 import showcase from './showcase.module.css'
-import { ShowcaseStage, s3, sleep, useShowcase } from './showcase'
+import { ShowcaseStage, animateTo, s3, sleep, useShowcase } from './showcase'
 
 /*
  * Psycle Counter card.
  *   Hover:        a pallet appears and sixteen boxes drop onto it, layer by layer.
- *   First click:  the pallet comes to the middle of the screen and twirls, then
- *                 a scan sweeps down the stack and each face it can see gets a
- *                 coloured mask and label, as SAM3 does in the app, while the
- *                 count adds up.
- *   Second click: count again.
+ *   First click:  the pallet comes to the middle of the screen and twirls while
+ *                 a scan sweeps down the stack; each face it can see gets a
+ *                 coloured mask and label, as SAM3 does in the app, and the
+ *                 count adds up as it goes.
+ *   Second click: the pallet rushes the camera and we go to the repo.
+ * Moving the mouse turns the pallet while it is out.
  * Everything is sized in units of --b, one box's width.
  */
 
@@ -55,6 +57,14 @@ function buildStack() {
 
 const STACK = buildStack()
 const LAYER_COUNTS = LAYERS.map((l) => l.rows.length * ACROSS.length) // bottom up
+// When each box starts to drop on hover: a layer at a time, its boxes close behind each other
+const DROP_DELAY = (() => {
+  const seen = {}
+  return STACK.map((b) => {
+    seen[b.layer] = (seen[b.layer] || 0) + 1
+    return 40 + b.layer * 170 + (seen[b.layer] - 1) * 28
+  })
+})()
 
 const u = (n) => `calc(var(--b) * ${n})`
 
@@ -107,6 +117,9 @@ export default function PsycleVisual({ project, launchRef, priority }) {
   const appearRef = useRef(null)
   const spinRef = useRef(null)
   const scanRef = useRef(null)
+  const tiltRef = useRef(null)
+  const launchBgRef = useRef(null)
+  const [launch, setLaunch] = useState(false)
   const boxRefs = useRef([])
   const stacked = useRef(false)
   const run = useRef(0)
@@ -134,7 +147,7 @@ export default function PsycleVisual({ project, launchRef, priority }) {
           { transform: `translateY(${u(0.04)}) scale3d(1, 1, 1)`, offset: 0.78 },
           { transform: 'translateY(0) scale3d(1, 1, 1)' },
         ],
-        { duration: 520, delay: 120 + i * 55, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'both' }
+        { duration: 420, delay: DROP_DELAY[i], easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'both' }
       )
     })
   }
@@ -145,11 +158,11 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     boxRefs.current.forEach((el, i) => {
       el.getAnimations().forEach((a) => a.cancel())
       el.animate([{ transform: 'translateY(0) scale3d(1, 1, 1)' }, { transform: `translateY(${u(-2.5)}) scale3d(0.01, 0.01, 0.01)` }], {
-        duration: 280, delay: (n - 1 - i) * 14, easing: 'ease-in', fill: 'both',
+        duration: 240, delay: (n - 1 - i) * 10, easing: 'ease-in', fill: 'both',
       })
     })
     appearRef.current.animate([{ transform: 'scale3d(1, 1, 1)' }, { transform: 'scale3d(0.01, 0.01, 0.01)' }], {
-      duration: 260, delay: 220, easing: 'ease-in', fill: 'forwards',
+      duration: 220, delay: 180, easing: 'ease-in', fill: 'forwards',
     })
   }
 
@@ -157,54 +170,56 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     sc.stageRef.current?.querySelectorAll('[data-lit]').forEach((m) => delete m.dataset.lit)
   }
 
-  // Twirl, then scan down the stack lighting up each face it finds
+  // Twirl, scan and count all at once: each layer lights up as the scan passes it
   const analyse = async () => {
     const me = ++run.current
     const alive = () => run.current === me
     clearMasks()
-    setHud({ show: true, faces: 0, estimate: 0, layers: 0, status: 'Analysing pallet' })
+    setHud({ show: true, faces: 0, estimate: 0, layers: 0, status: 'Segmenting faces' })
     spinRef.current.getAnimations().forEach((a) => a.cancel())
-    await spinRef.current
-      .animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }], { duration: 1700, easing: 'cubic-bezier(0.55, 0, 0.3, 1)' })
-      .finished.catch(() => {})
-    if (!alive()) return
-
-    setHud((h) => ({ ...h, status: 'Segmenting faces' }))
+    spinRef.current.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }], {
+      duration: 1500, easing: 'cubic-bezier(0.5, 0, 0.25, 1)',
+    })
     const top = DECK_TOP - LAYERS.length * LAYER_H - 0.15
     const scan = scanRef.current.animate(
       [
         { transform: `translateY(${u(top)}) rotateX(90deg)`, opacity: 0 },
-        { opacity: 1, offset: 0.1 },
-        { opacity: 1, offset: 0.9 },
+        { opacity: 1, offset: 0.12 },
+        { opacity: 1, offset: 0.88 },
         { transform: `translateY(${u(DECK_TOP)}) rotateX(90deg)`, opacity: 0 },
       ],
-      { duration: 1800, easing: 'linear', fill: 'forwards' }
+      { duration: 1200, easing: 'linear', fill: 'forwards' }
     )
-    let faces = 0
-    // Top layer first, as the scan reaches it
-    for (let li = LAYERS.length - 1; li >= 0; li--) {
-      await sleep(li === LAYERS.length - 1 ? 260 : 420)
-      if (!alive()) return
-      const masks = [...sc.stageRef.current.querySelectorAll(`[data-mask-layer="${li}"]`)]
-      for (const m of masks) {
-        m.dataset.lit = ''
-        faces += 1
-        setHud((h) => ({ ...h, faces }))
-        await sleep(60)
-      }
-      setHud((h) => ({ ...h, layers: LAYERS.length - li }))
-    }
-    await scan.finished.catch(() => {})
-    if (!alive()) return
 
-    // Count up to the estimate
-    const total = LAYER_COUNTS.reduce((a, b) => a + b, 0)
-    for (let n = 1; n <= total; n++) {
-      setHud((h) => ({ ...h, estimate: n }))
-      await sleep(40)
+    let faces = 0
+    let estimate = 0
+    const counting = []
+    for (let li = LAYERS.length - 1; li >= 0; li--) {
+      await sleep(li === LAYERS.length - 1 ? 180 : 300)
       if (!alive()) return
+      sc.stageRef.current.querySelectorAll(`[data-mask-layer="${li}"]`).forEach((m, k) => {
+        setTimeout(() => {
+          if (!alive()) return
+          m.dataset.lit = ''
+          faces += 1
+          setHud((h) => ({ ...h, faces }))
+        }, k * 30)
+      })
+      // The layer's boxes tick onto the estimate while the scan moves on
+      const from = estimate
+      estimate += LAYER_COUNTS[li]
+      const to = estimate
+      counting.push((async () => {
+        for (let n = from + 1; n <= to; n++) {
+          await sleep(30)
+          if (!alive()) return
+          setHud((h) => ({ ...h, estimate: Math.max(h.estimate, n) }))
+        }
+        setHud((h) => ({ ...h, layers: h.layers + 1 }))
+      })())
     }
-    setHud((h) => ({ ...h, status: 'Selected stack #1' }))
+    await Promise.all([scan.finished.catch(() => {}), ...counting])
+    if (alive()) setHud((h) => ({ ...h, status: 'Selected stack #1' }))
   }
 
   const sc = useShowcase({
@@ -233,11 +248,13 @@ export default function PsycleVisual({ project, launchRef, priority }) {
         box: `translate3d(0px, 0px, 0px) ${s3(kBox)} ${view}`,
         pop: `translate3d(${toScreen[0] * 0.45}px, ${toScreen[1] * 0.45 - vh * 0.05}px, ${H * 0.25}px) ${s3((kBox + 1) / 2)} rotateX(-30deg) rotateY(-60deg)`,
         screen: `translate3d(${toScreen[0]}px, ${toScreen[1]}px, 0px) ${view}`,
+        rush: `translate3d(${toScreen[0]}px, ${toScreen[1] - H * 0.1}px, ${H * 1.1}px) ${s3(1.6)} rotateX(-34deg) rotateY(-36deg)`,
       }
     },
     reset: () => {
       run.current++
       clearMasks()
+      setLaunch(false)
       stacked.current = false
       appearRef.current.getAnimations().forEach((a) => a.cancel())
       boxRefs.current.forEach((el) => el.getAnimations().forEach((a) => a.cancel()))
@@ -246,20 +263,71 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     hooks: {
       enter: () => { if (!stacked.current) stack() },
       leave: () => unstack(),
-      afterFocus: () => analyse(),
+      // Start counting on the way to the middle rather than after arriving
+      focus: () => { sleep(350).then(() => { if (sc.stageRef.current?.dataset.stage === 'focus') analyse() }) },
       beforeUnfocus: async () => {
         run.current++
         clearMasks()
         setHud((h) => ({ ...h, show: false }))
       },
     },
-    onOpen: async () => {
-      await analyse()
-      return 'stay'
+    onOpen: async (g) => {
+      sc.setState('launch')
+      setLaunch(true)
+      await animateTo(sc.objectRef.current, [g.rush], { duration: 1000, easing: 'cubic-bezier(0.55, 0, 0.6, 1)' })
     },
   })
 
+  const onLaunchBg = (el) => {
+    launchBgRef.current = el
+    if (!el || el.dataset.started) return
+    el.dataset.started = '1'
+    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    el.style.background = dark ? '#0d1117' : '#ffffff'
+    el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1 }], { duration: 1000, easing: 'ease-in', fill: 'forwards' })
+      .finished.then(() => window.location.assign(project.href), () => {})
+  }
+
+  // Mouse movement turns the pallet: around the card while hovering, around
+  // the screen while it is in the middle. Eased towards the pointer each frame.
+  useEffect(() => {
+    if (!sc.mounted) return
+    const target = { x: 0, y: 0 }
+    const now = { x: 0, y: 0 }
+    let frame = 0
+    let last = 0
+    const tick = (t) => {
+      // Ease by elapsed time, so it feels the same at any frame rate
+      const k = last ? 1 - Math.exp(-(t - last) / 140) : 0.1
+      last = t
+      now.x += (target.x - now.x) * k
+      now.y += (target.y - now.y) * k
+      if (tiltRef.current) tiltRef.current.style.transform = `rotateX(${now.y.toFixed(2)}deg) rotateY(${now.x.toFixed(2)}deg)`
+      const more = Math.abs(target.x - now.x) + Math.abs(target.y - now.y) > 0.05
+      frame = more ? requestAnimationFrame(tick) : 0
+      if (!more) last = 0
+    }
+    const onMove = (e) => {
+      const state = sc.stageRef.current?.dataset.stage
+      let box
+      if (state === 'focus') box = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+      else if (state === 'out') box = sc.panelRef.current.getBoundingClientRect()
+      else return
+      const nx = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width) * 2 - 1))
+      const ny = Math.max(-1, Math.min(1, ((e.clientY - box.top) / box.height) * 2 - 1))
+      target.x = nx * (state === 'focus' ? 55 : 35)
+      target.y = -ny * 12
+      if (!frame) frame = requestAnimationFrame(tick)
+    }
+    window.addEventListener('pointermove', onMove, { passive: true })
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      cancelAnimationFrame(frame)
+    }
+  }, [sc.mounted])
+
   const Panel = project.href ? 'a' : 'div'
+  const verb = project.href ? 'see the code' : 'count it'
   const overlay = (
     <div className={styles.hud} data-show={hud.show || undefined} aria-live="polite">
       <div className={styles.stats}>
@@ -290,7 +358,7 @@ export default function PsycleVisual({ project, launchRef, priority }) {
         {...sc.panelProps}
         className={styles.panel}
         style={{ backgroundColor: project.panel }}
-        aria-label={`${project.title}: stack a pallet and count it`}
+        aria-label={`${project.title}: stack a pallet and ${verb}`}
       >
         <Image
           ref={imgRef}
@@ -306,12 +374,13 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       <ShowcaseStage
         sc={sc}
         label={`${project.title} pallet`}
-        action="Count again"
+        action={project.href ? 'See the code' : 'Count again'}
         closeLabel="Put the pallet back"
         overlay={overlay}
       >
         <div className={`${styles.world} ${showcase.bob}`}>
           <div ref={appearRef} className={styles.spin} style={{ transform: 'scale3d(0.01, 0.01, 0.01)' }}>
+          <div ref={tiltRef} className={styles.spin}>
           <div ref={spinRef} className={styles.spin}>
             <Pallet />
             {STACK.map((box) => {
@@ -345,8 +414,15 @@ export default function PsycleVisual({ project, launchRef, priority }) {
             <div ref={scanRef} className={styles.scan} />
           </div>
           </div>
+          </div>
         </div>
       </ShowcaseStage>
+      {launch && createPortal(
+        <div className={showcase.launchLayer} aria-hidden="true">
+          <div ref={onLaunchBg} className={showcase.launchBg} />
+        </div>,
+        document.body
+      )}
     </>
   )
 }
