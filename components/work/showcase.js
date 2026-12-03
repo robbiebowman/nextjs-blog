@@ -201,11 +201,16 @@ export function useShowcase({ href, measure, anchor, reset, onOpen, hooks = {}, 
     if (busy.current || getState() !== 'focus') return
     busy.current = true
     setState('open')
-    await cb.current.onOpen(geo.current)
+    // A project with nowhere to go can replay its animation and stay in focus
+    if ((await cb.current.onOpen(geo.current)) === 'stay') {
+      setState('focus')
+      busy.current = false
+      openBtnRef.current?.focus({ preventScroll: true })
+    }
   }, [setState])
 
   const activate = useCallback(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (href && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       window.location.assign(href)
       return
     }
@@ -227,6 +232,16 @@ export function useShowcase({ href, measure, anchor, reset, onOpen, hooks = {}, 
     ref: panelRef,
     href,
     'data-panel': 'rest',
+    // Without a link the card is a plain button
+    ...(href ? {} : {
+      role: 'button',
+      tabIndex: 0,
+      onKeyDown: (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
+        activate()
+      },
+    }),
     onPointerEnter: () => { hovering.current = true; enter() },
     onPointerLeave: () => { hovering.current = false; leave() },
     onFocus: enter,
@@ -242,7 +257,7 @@ export function useShowcase({ href, measure, anchor, reset, onOpen, hooks = {}, 
 }
 
 // The full-screen stage: backdrop, the object, and the focus-mode controls
-export function ShowcaseStage({ sc, label, action, closeLabel, style, children }) {
+export function ShowcaseStage({ sc, label, action, closeLabel, style, overlay, children }) {
   if (!sc.mounted) return null
   return createPortal(
     <div
@@ -258,6 +273,7 @@ export function ShowcaseStage({ sc, label, action, closeLabel, style, children }
       <div ref={sc.objectRef} className={styles.object} onClick={sc.open}>
         {children}
       </div>
+      {overlay}
       <div className={styles.caption}>
         <button ref={sc.openBtnRef} type="button" className={styles.openButton} onClick={sc.open}>
           {action}
