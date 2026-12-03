@@ -60,7 +60,7 @@ const STACK = buildStack()
 const LAYER_COUNTS = LAYERS.map((l) => l.rows.length * ACROSS.length) // bottom up
 // Where the pallet sits in the screenshot (px of the 1364px-wide image) and how
 // tall it is there. The card's image has this model baked in at exactly this
-// pose, masks lit, so the live one can take its place without a seam.
+// pose, uncounted, so the live one can take its place without a seam.
 const SHOT_W = 1364
 const PHOTO_STACK = { x: 482, y: 884, h: 317 }
 const STACK_SPAN = { h: 2.7 }
@@ -142,15 +142,6 @@ export default function PsycleVisual({ project, launchRef, priority }) {
 
   const clearMasks = () => {
     sc.stageRef.current?.querySelectorAll('[data-lit]').forEach((m) => delete m.dataset.lit)
-  }
-
-  // As the baked image shows it: every mask lit, with no fade
-  const lightAllMasks = () => {
-    const stage = sc.stageRef.current
-    stage.dataset.instant = ''
-    stage.querySelectorAll('[data-mask-layer]').forEach((m) => { m.dataset.lit = '' })
-    stage.getBoundingClientRect()
-    delete stage.dataset.instant
   }
 
   // Scan and count at once: each layer lights up as the scan passes it
@@ -247,18 +238,11 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     },
     hooks: {
       // Turning with the mouse waits until the pallet is clear of the photo
-      // Out of the photo with its masks on, which fade as it rises
-      enter: () => {
-        settleTilt(600)
-        lightAllMasks()
-        sleep(250).then(() => { if (sc.stageRef.current?.dataset.stage === 'out') clearMasks() })
-      },
-      // and back in with them on again, to land as the photo shows it
+      enter: () => settleTilt(600),
       leave: () => {
         tilt.current.target = { x: 0, y: 0 }
         tilt.current.from = Infinity
         kickTilt.current?.()
-        sc.stageRef.current.querySelectorAll('[data-mask-layer]').forEach((m) => { m.dataset.lit = '' })
       },
       // Start counting on the way to the middle rather than after arriving
       focus: () => { sleep(350).then(() => { if (sc.stageRef.current?.dataset.stage === 'focus') analyse() }) },
