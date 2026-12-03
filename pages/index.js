@@ -43,6 +43,7 @@ const work = [
     blurb: 'Counts the boxes on a pallet from one photo using SAM3 segmentation, and shows its working layer by layer.',
     stack: ['Python', 'SAM3', 'FastAPI'],
     image: '/images/work/psycle-counter.jpg',
+    emptyImage: '/images/work/psycle-counter-empty.jpg',
     width: 1364,
     height: 1231,
     href: 'https://github.com/robbiebowman/psycle-counter',

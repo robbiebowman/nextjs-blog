@@ -7,7 +7,8 @@ import { ShowcaseStage, animateTo, s3, sleep, useShowcase } from './showcase'
 
 /*
  * Psycle Counter card.
- *   Hover:        a pallet appears and sixteen boxes drop onto it, layer by layer.
+ *   Hover:        the stack in the screenshot's photo lifts out of it as a 3D
+ *                 pallet, leaving the warehouse empty behind it.
  *   First click:  the pallet comes to the middle of the screen and twirls while
  *                 a scan sweeps down the stack; each face it can see gets a
  *                 coloured mask and label, as SAM3 does in the app, and the
@@ -57,14 +58,14 @@ function buildStack() {
 
 const STACK = buildStack()
 const LAYER_COUNTS = LAYERS.map((l) => l.rows.length * ACROSS.length) // bottom up
-// When each box starts to drop on hover: a layer at a time, its boxes close behind each other
-const DROP_DELAY = (() => {
-  const seen = {}
-  return STACK.map((b) => {
-    seen[b.layer] = (seen[b.layer] || 0) + 1
-    return 40 + b.layer * 170 + (seen[b.layer] - 1) * 28
-  })
-})()
+// Where the stack sits in the screenshot (px of the 1364px-wide image), and its
+// size in box units as the rest pose shows it
+const SHOT_W = 1364
+const PHOTO_STACK = { x: 482, y: 884, w: 378, h: 317 }
+const STACK_SPAN = { h: 2.7 }
+// The photo's boxes are wider than ours: stretched at rest, eased out as it lifts
+const PHOTO_STRETCH = 1.45
+const PHOTO_VIEW = 'rotateX(-6deg) rotateY(-10deg)'
 
 const u = (n) => `calc(var(--b) * ${n})`
 
@@ -118,10 +119,12 @@ export default function PsycleVisual({ project, launchRef, priority }) {
   const spinRef = useRef(null)
   const scanRef = useRef(null)
   const tiltRef = useRef(null)
+  const kickTilt = useRef(null)
   const launchBgRef = useRef(null)
   const [launch, setLaunch] = useState(false)
   const boxRefs = useRef([])
-  const stacked = useRef(false)
+  // Mouse tilt: where it is heading, where it is, and when it may start
+  const tilt = useRef({ target: { x: 0, y: 0 }, now: { x: 0, y: 0 }, from: 0 })
   const run = useRef(0)
   const [hud, setHud] = useState({ show: false, faces: 0, estimate: 0, layers: 0, status: '' })
 
@@ -130,40 +133,13 @@ export default function PsycleVisual({ project, launchRef, priority }) {
     return { x: r.left + r.width / 2, y: r.top + r.height * 0.52 }
   }
 
-  // Boxes drop in from above, bottom layer first, back to front
-  const stack = () => {
-    stacked.current = true
-    // Opacity would flatten the 3D, so everything appears by scaling
-    appearRef.current.getAnimations().forEach((a) => a.cancel())
-    appearRef.current.animate([{ transform: 'scale3d(0.6, 0.6, 0.6)' }, { transform: 'scale3d(1, 1, 1)' }], {
-      duration: 420, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)', fill: 'forwards',
-    })
-    boxRefs.current.forEach((el, i) => {
-      el.getAnimations().forEach((a) => a.cancel())
-      el.animate(
-        [
-          { transform: `translateY(${u(-3.2)}) scale3d(0.01, 0.01, 0.01)` },
-          { transform: `translateY(${u(-3)}) scale3d(1, 1, 1)`, offset: 0.12 },
-          { transform: `translateY(${u(0.04)}) scale3d(1, 1, 1)`, offset: 0.78 },
-          { transform: 'translateY(0) scale3d(1, 1, 1)' },
-        ],
-        { duration: 420, delay: DROP_DELAY[i], easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'both' }
-      )
-    })
-  }
-
-  const unstack = () => {
-    stacked.current = false
-    const n = boxRefs.current.length
-    boxRefs.current.forEach((el, i) => {
-      el.getAnimations().forEach((a) => a.cancel())
-      el.animate([{ transform: 'translateY(0) scale3d(1, 1, 1)' }, { transform: `translateY(${u(-2.5)}) scale3d(0.01, 0.01, 0.01)` }], {
-        duration: 240, delay: (n - 1 - i) * 10, easing: 'ease-in', fill: 'both',
-      })
-    })
-    appearRef.current.animate([{ transform: 'scale3d(1, 1, 1)' }, { transform: 'scale3d(0.01, 0.01, 0.01)' }], {
-      duration: 220, delay: 180, easing: 'ease-in', fill: 'forwards',
-    })
+  // Back to square, so the rest pose matches the photo
+  const settleTilt = (delay) => {
+    const t = tilt.current
+    t.target = { x: 0, y: 0 }
+    t.now = { x: 0, y: 0 }
+    t.from = performance.now() + delay
+    if (tiltRef.current) tiltRef.current.style.transform = ''
   }
 
   const clearMasks = () => {
@@ -237,14 +213,23 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       const W = b * 3.4
       const H = b * 3.4
       sc.stageRef.current.style.setProperty('--b', `${b}px`)
-      const kBox = Math.min((panel.height * 0.7) / H, (panel.width * 0.8) / W)
+      // A little smaller than the card, so the empty warehouse shows around it
+      const kBox = Math.min((panel.height * 0.6) / H, (panel.width * 0.68) / W)
       const toScreen = [vw / 2 - ax, vh * 0.5 - ay]
       const view = 'rotateX(-22deg) rotateY(-36deg)'
+
+      // Rest: laid exactly over the stack in the screenshot's photo
+      const px = (panel.width * 0.91) / SHOT_W
+      const stackX = panel.left + panel.width * 0.09 + PHOTO_STACK.x * px
+      const stackY = panel.top + panel.height * 0.12 + PHOTO_STACK.y * px
+      const kRest = (px * PHOTO_STACK.h) / (b * STACK_SPAN.h)
+      const kLift = (kRest + kBox) / 2
       return {
         W, H,
-        enterDuration: 700,
-        leaveDuration: 500,
-        rest: `translate3d(0px, ${panel.height * 0.04}px, 0px) ${s3(kBox * 0.92)} ${view}`,
+        enterDuration: 850,
+        leaveDuration: 650,
+        rest: `translate3d(${stackX - ax}px, ${stackY - ay}px, 0px) scale3d(${kRest * PHOTO_STRETCH}, ${kRest}, ${kRest}) ${PHOTO_VIEW}`,
+        lift: `translate3d(${(stackX - ax) * 0.5}px, ${(stackY - ay) * 0.5 - panel.height * 0.06}px, ${H * 0.15}px) scale3d(${kLift * 1.1}, ${kLift}, ${kLift}) rotateX(-14deg) rotateY(-24deg)`,
         box: `translate3d(0px, 0px, 0px) ${s3(kBox)} ${view}`,
         pop: `translate3d(${toScreen[0] * 0.45}px, ${toScreen[1] * 0.45 - vh * 0.05}px, ${H * 0.25}px) ${s3((kBox + 1) / 2)} rotateX(-30deg) rotateY(-60deg)`,
         screen: `translate3d(${toScreen[0]}px, ${toScreen[1]}px, 0px) ${view}`,
@@ -255,14 +240,13 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       run.current++
       clearMasks()
       setLaunch(false)
-      stacked.current = false
-      appearRef.current.getAnimations().forEach((a) => a.cancel())
-      boxRefs.current.forEach((el) => el.getAnimations().forEach((a) => a.cancel()))
+      settleTilt(0)
       setHud((h) => ({ ...h, show: false }))
     },
     hooks: {
-      enter: () => { if (!stacked.current) stack() },
-      leave: () => unstack(),
+      // Turning with the mouse waits until the pallet is clear of the photo
+      enter: () => { if (sc.stageRef.current.dataset.stage !== 'focus') settleTilt(600) },
+      leave: () => { tilt.current.target = { x: 0, y: 0 }; tilt.current.from = Infinity; kickTilt.current?.() },
       // Start counting on the way to the middle rather than after arriving
       focus: () => { sleep(350).then(() => { if (sc.stageRef.current?.dataset.stage === 'focus') analyse() }) },
       beforeUnfocus: async () => {
@@ -292,18 +276,18 @@ export default function PsycleVisual({ project, launchRef, priority }) {
   // the screen while it is in the middle. Eased towards the pointer each frame.
   useEffect(() => {
     if (!sc.mounted) return
-    const target = { x: 0, y: 0 }
-    const now = { x: 0, y: 0 }
+    const t0 = tilt.current
     let frame = 0
     let last = 0
     const tick = (t) => {
       // Ease by elapsed time, so it feels the same at any frame rate
       const k = last ? 1 - Math.exp(-(t - last) / 140) : 0.1
       last = t
+      const { target, now } = t0
       now.x += (target.x - now.x) * k
       now.y += (target.y - now.y) * k
       if (tiltRef.current) tiltRef.current.style.transform = `rotateX(${now.y.toFixed(2)}deg) rotateY(${now.x.toFixed(2)}deg)`
-      const more = Math.abs(target.x - now.x) + Math.abs(target.y - now.y) > 0.05
+      const more = Math.abs(t0.target.x - now.x) + Math.abs(t0.target.y - now.y) > 0.05
       frame = more ? requestAnimationFrame(tick) : 0
       if (!more) last = 0
     }
@@ -313,12 +297,14 @@ export default function PsycleVisual({ project, launchRef, priority }) {
       if (state === 'focus') box = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
       else if (state === 'out') box = sc.panelRef.current.getBoundingClientRect()
       else return
+      if (state === 'out' && performance.now() < t0.from) return
       const nx = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width) * 2 - 1))
       const ny = Math.max(-1, Math.min(1, ((e.clientY - box.top) / box.height) * 2 - 1))
-      target.x = nx * (state === 'focus' ? 55 : 35)
-      target.y = -ny * 12
-      if (!frame) frame = requestAnimationFrame(tick)
+      t0.target = { x: nx * (state === 'focus' ? 55 : 35), y: -ny * 12 }
+      kick()
     }
+    const kick = () => { if (!frame) frame = requestAnimationFrame(tick) }
+    kickTilt.current = kick
     window.addEventListener('pointermove', onMove, { passive: true })
     return () => {
       window.removeEventListener('pointermove', onMove)
@@ -370,6 +356,16 @@ export default function PsycleVisual({ project, launchRef, priority }) {
           priority={priority}
           className={styles.shot}
         />
+        {/* The same screenshot with the stack lifted out of the photo */}
+        <Image
+          src={project.emptyImage}
+          width={project.width}
+          height={project.height}
+          alt=""
+          aria-hidden="true"
+          sizes="(max-width: 760px) 100vw, 40vw"
+          className={`${styles.shot} ${styles.shotEmpty}`}
+        />
       </Panel>
       <ShowcaseStage
         sc={sc}
@@ -379,7 +375,7 @@ export default function PsycleVisual({ project, launchRef, priority }) {
         overlay={overlay}
       >
         <div className={`${styles.world} ${showcase.bob}`}>
-          <div ref={appearRef} className={styles.spin} style={{ transform: 'scale3d(0.01, 0.01, 0.01)' }}>
+          <div ref={appearRef} className={styles.spin}>
           <div ref={tiltRef} className={styles.spin}>
           <div ref={spinRef} className={styles.spin}>
             <Pallet />
