@@ -5,6 +5,7 @@ import { useRef } from 'react'
 import Layout, { siteTitle } from '../components/layout'
 import Cloudscape from '../components/cloudscape'
 import LabhairtVisual from '../components/work/labhairt-visual'
+import RecipeBookVisual from '../components/work/recipe-book-visual'
 import styles from '../styles/home.module.css'
 
 const work = [
@@ -24,7 +25,7 @@ const work = [
   },
   {
     title: 'Family recipe book',
-    blurb: "My family's recipes, typeset in LaTeX and printed as a 6×9 hardcover.",
+    blurb: "My family's recipes, typeset in LaTeX and printed as a 5.5 × 8.5 inch hardcover.",
     stack: ['LaTeX', 'Print design'],
     href: 'https://github.com/robbiebowman/recipe-book',
     linkLabel: 'Source',
@@ -34,6 +35,7 @@ const work = [
     panel: '#e4dac6',
     variant: 'book',
     span: 'narrow',
+    interactive: 'recipe',
   },
   {
     title: 'Psycle Counter',
@@ -84,7 +86,7 @@ function ArrowIcon() {
   )
 }
 
-const interactiveVisuals = { labhairt: LabhairtVisual }
+const interactiveVisuals = { labhairt: LabhairtVisual, recipe: RecipeBookVisual }
 
 function WorkCard({ project, priority }) {
   const launchRef = useRef(null)

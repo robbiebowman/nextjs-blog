@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { Barlow_Condensed } from 'next/font/google'
 import styles from './labhairt.module.css'
+import showcase from './showcase.module.css'
+import { ShowcaseStage, animateTo, s3, sleep, useShowcase } from './showcase'
 
 /*
  * Labhairt card.
@@ -28,34 +30,6 @@ const CASE_W = FACE.w / FACE.h // width : height of the case
 const CASE_D = 0.1 // depth : height
 const CASSETTE_RATIO = 128 / 200 // height : width of the cassette drawing
 const PAPER = '#ded7c2' // Labhairt's page colour
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const s3 = (k) => `scale3d(${k}, ${k}, ${k})`
-
-// Animate an element's transform from wherever it is now through the given frames.
-// Resolves true when finished, false if another animation replaced it.
-const running = new WeakMap()
-function animateTo(el, frames, options) {
-  const from = getComputedStyle(el).transform
-  const keyframes = [
-    { transform: from === 'none' ? 'none' : from },
-    ...frames.map((f) => (typeof f === 'string' ? { transform: f } : f)),
-  ]
-  const anim = el.animate(keyframes, { fill: 'forwards', ...options })
-  const prev = running.get(el)
-  if (prev) prev.cancel()
-  running.set(el, anim)
-  const target = keyframes[keyframes.length - 1].transform
-  return anim.finished.then(
-    () => {
-      el.style.transform = target
-      anim.cancel()
-      if (running.get(el) === anim) running.delete(el)
-      return true
-    },
-    () => false
-  )
-}
 
 // Labhairt's cassette, drawn at 200×128, in the Spanish series' colours
 const HUB = 11
@@ -107,244 +81,109 @@ export function Cassette({ progress = 0.15, playing = false }) {
 }
 
 export default function LabhairtVisual({ project, launchRef, priority }) {
-  const panelRef = useRef(null)
   const imgRef = useRef(null)
-  const stageRef = useRef(null)
-  const caseRef = useRef(null)
   const lidRef = useRef(null)
   const slotRef = useRef(null)
-  const openBtnRef = useRef(null)
-  const geo = useRef(null)
-  const busy = useRef(false)
-  const hovering = useRef(false)
-  const entering = useRef(null)
-  const [mounted, setMounted] = useState(false)
   const [launch, setLaunch] = useState(null)
-
-  const getState = () => stageRef.current?.dataset.state
-  const setState = (s) => {
-    if (stageRef.current) {
-      stageRef.current.dataset.state = s
-      // Only reachable by keyboard or screen reader while the tape is in focus
-      stageRef.current.inert = s !== 'focus'
-    }
-    if (panelRef.current) panelRef.current.dataset.state = s === 'shelf' ? 'shelf' : 'out'
-  }
+  const [cw, setCw] = useState(0)
 
   // Where the tape's face is on screen right now
-  const faceCentre = () => {
+  const face = () => {
     const img = imgRef.current.getBoundingClientRect()
     const s = img.width / SHOT_WIDTH
     return { s, img, x: img.left + (FACE.x + FACE.w / 2) * s, y: img.top + (FACE.y + FACE.h / 2) * s }
   }
 
-  // Sizes and poses, in viewport pixels, from where the screenshot is drawn right now
-  const measure = useCallback(() => {
-    const vw = window.innerWidth
-    const vh = window.innerHeight
-    const panel = panelRef.current.getBoundingClientRect()
-    const { s, img, x: sx, y: sy } = faceCentre()
+  const sc = useShowcase({
+    href: project.href,
+    launchRef,
+    anchor: face,
+    // Sizes and poses, in viewport pixels, from where the screenshot is drawn right now
+    measure: () => {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const panel = sc.panelRef.current.getBoundingClientRect()
+      const { s, img, x: sx, y: sy } = face()
 
-    // Built at the focus size; scaled down for the box and the row
-    const H = Math.min(vh * 0.62, (vw * 0.62) / CASE_W, 580)
-    const W = H * CASE_W
-    const D = H * CASE_D
-    const Hbox = Math.min(panel.height * 0.72, (panel.width * 0.42) / CASE_W)
-    const kBox = Hbox / H
-    const kShelf = (FACE.h * s) / H
-    const toBox = [panel.left + panel.width / 2 - sx, panel.top + panel.height / 2 - sy]
-    const toScreen = [vw / 2 - sx, vh * 0.46 - sy]
-    // The cassette lies on its side in the tray
-    const CW = H * (225 / 238) * 0.97
+      // Built at the focus size; scaled down for the box and the row
+      const H = Math.min(vh * 0.62, (vw * 0.62) / CASE_W, 580)
+      const W = H * CASE_W
+      const D = H * CASE_D
+      const Hbox = Math.min(panel.height * 0.72, (panel.width * 0.42) / CASE_W)
+      const kBox = Hbox / H
+      const kShelf = (FACE.h * s) / H
+      const toBox = [panel.left + panel.width / 2 - sx, panel.top + panel.height / 2 - sy]
+      const toScreen = [vw / 2 - sx, vh * 0.46 - sy]
+      // The cassette lies on its side in the tray
+      const CW = H * (225 / 238) * 0.97
+      setCw(CW)
 
-    const g = {
-      W, H, D, CW, CH: CW * CASSETTE_RATIO,
-      // Face on, its front flush with the screenshot
-      shelf: `${s3(kShelf)} translateZ(${-D / 2}px)`,
-      lift: `translate3d(${-Hbox * 0.04}px, ${-Hbox * 0.1}px, ${Hbox * 0.3}px) ${s3(kShelf * 1.12)} translateZ(${-D / 2}px) rotateX(-10deg) rotateY(14deg)`,
-      box: `translate3d(${toBox[0]}px, ${toBox[1]}px, 0px) ${s3(kBox)} rotateY(24deg) rotateX(8deg)`,
-      pop: `translate3d(${toBox[0] + (toScreen[0] - toBox[0]) * 0.45}px, ${toBox[1] + (toScreen[1] - toBox[1]) * 0.45 - vh * 0.06}px, ${H * 0.35}px) ${s3((kBox + 1) / 2)} rotateY(40deg) rotateX(18deg) rotateZ(-4deg)`,
-      screen: `translate3d(${toScreen[0]}px, ${toScreen[1]}px, 0px) rotateX(26deg) rotateY(28deg) rotateZ(-7deg)`,
-      lidClosed: `translateZ(${D / 2}px)`,
-      lidOpen: `translateZ(${D / 2}px) rotateY(-118deg)`,
-      tapeIn: `translateZ(${-D / 2 + 2}px) rotate(90deg)`,
-      tapeOut: `translate3d(${W * 0.3}px, ${H * 0.04}px, ${D / 2 + H * 0.3}px) rotateX(-22deg) rotate(-2deg)`,
-    }
-    geo.current = g
+      const pt = sc.panelRef.current.style
+      pt.setProperty('--gap-left', `${img.left - panel.left + GAP.x * s}px`)
+      pt.setProperty('--gap-top', `${img.top - panel.top + GAP.y * s}px`)
+      pt.setProperty('--gap-w', `${GAP.w * s}px`)
+      pt.setProperty('--gap-h', `${GAP.h * s}px`)
 
-    const st = stageRef.current.style
-    st.setProperty('--w', `${W}px`)
-    st.setProperty('--h', `${H}px`)
-    st.setProperty('--d', `${D}px`)
-    st.setProperty('--cw', `${CW}px`)
-    st.setProperty('--ch', `${g.CH}px`)
-    const pt = panelRef.current.style
-    pt.setProperty('--gap-left', `${img.left - panel.left + GAP.x * s}px`)
-    pt.setProperty('--gap-top', `${img.top - panel.top + GAP.y * s}px`)
-    pt.setProperty('--gap-w', `${GAP.w * s}px`)
-    pt.setProperty('--gap-h', `${GAP.h * s}px`)
-    caseRef.current.style.left = `${sx - W / 2}px`
-    caseRef.current.style.top = `${sy - H / 2}px`
-    return g
-  }, [])
+      return {
+        W, H, D,
+        // Face on, its front flush with the screenshot
+        rest: `${s3(kShelf)} translateZ(${-D / 2}px)`,
+        lift: `translate3d(${-Hbox * 0.04}px, ${-Hbox * 0.1}px, ${Hbox * 0.3}px) ${s3(kShelf * 1.12)} translateZ(${-D / 2}px) rotateX(-10deg) rotateY(14deg)`,
+        box: `translate3d(${toBox[0]}px, ${toBox[1]}px, 0px) ${s3(kBox)} rotateY(24deg) rotateX(8deg)`,
+        pop: `translate3d(${toBox[0] + (toScreen[0] - toBox[0]) * 0.45}px, ${toBox[1] + (toScreen[1] - toBox[1]) * 0.45 - vh * 0.06}px, ${H * 0.35}px) ${s3((kBox + 1) / 2)} rotateY(40deg) rotateX(18deg) rotateZ(-4deg)`,
+        screen: `translate3d(${toScreen[0]}px, ${toScreen[1]}px, 0px) rotateX(26deg) rotateY(28deg) rotateZ(-7deg)`,
+        lidClosed: `translateZ(${D / 2}px)`,
+        lidOpen: `translateZ(${D / 2}px) rotateY(-118deg)`,
+        tapeIn: `translateZ(${-D / 2 + 2}px) rotate(90deg)`,
+        tapeOut: `translate3d(${W * 0.3}px, ${H * 0.04}px, ${D / 2 + H * 0.3}px) rotateX(-22deg) rotate(-2deg)`,
+      }
+    },
+    reset: (g) => {
+      lidRef.current.style.transform = g.lidClosed
+      slotRef.current.style.transform = g.tapeIn
+      delete sc.objectRef.current.dataset.returning
+      setLaunch(null)
+    },
+    hooks: {
+      enter: () => { delete sc.objectRef.current.dataset.returning },
+      // Fade back to the screenshot's own pixels as it settles into place
+      leave: () => { sc.objectRef.current.dataset.returning = '' },
+    },
+    // Second click: open the case, out comes the tape, and away we go
+    onOpen: async (g) => {
+      animateTo(lidRef.current, [g.lidOpen], { duration: 600, easing: 'cubic-bezier(0.3, 0.8, 0.3, 1)' })
+      await sleep(240)
+      await animateTo(slotRef.current, [g.tapeOut], { duration: 560, easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)' })
+      const r = slotRef.current.getBoundingClientRect()
+      sc.setState('launch')
+      setLaunch({ cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: Math.max(r.width, r.height) })
+    },
+  })
 
-  const resetToShelf = useCallback(() => {
-    if (!stageRef.current) return
-    const g = measure()
-    for (const el of [caseRef.current, lidRef.current, slotRef.current]) el.getAnimations().forEach((a) => a.cancel())
-    caseRef.current.style.transform = g.shelf
-    lidRef.current.style.transform = g.lidClosed
-    slotRef.current.style.transform = g.tapeIn
-    delete caseRef.current.dataset.returning
-    document.documentElement.style.overflow = ''
-    busy.current = false
-    entering.current = null
-    setState('shelf')
-  }, [measure])
+  const fontVar = { '--font-cover': cover.style.fontFamily, '--cw': `${cw}px`, '--ch': `${cw * CASSETTE_RATIO}px` }
 
-  useEffect(() => { setMounted(true) }, [])
-
-  useEffect(() => {
-    if (!mounted) return
-    resetToShelf()
-    // Keep the case pinned to the box while the page scrolls under the cursor
-    const follow = () => {
-      if (getState() !== 'out' || !geo.current) return
-      const { x, y } = faceCentre()
-      caseRef.current.style.left = `${x - geo.current.W / 2}px`
-      caseRef.current.style.top = `${y - geo.current.H / 2}px`
-    }
-    const onResize = () => { if (getState() === 'shelf') resetToShelf() }
-    // Back button from the site: put the tape back in its place
-    const onShow = (e) => { if (e.persisted) { setLaunch(null); resetToShelf() } }
-    window.addEventListener('scroll', follow, { passive: true })
-    window.addEventListener('resize', onResize)
-    window.addEventListener('pageshow', onShow)
-    return () => {
-      window.removeEventListener('scroll', follow)
-      window.removeEventListener('resize', onResize)
-      window.removeEventListener('pageshow', onShow)
-      document.documentElement.style.overflow = ''
-    }
-  }, [mounted, resetToShelf])
-
-  // Hover: out of the row and into the middle of the box
-  const enter = useCallback(() => {
-    if (busy.current) return entering.current
-    const state = getState()
-    if (state === 'out' && entering.current) return entering.current
-    if (state !== 'shelf' && state !== 'out') return null
-    const g = state === 'shelf' ? measure() : geo.current
-    if (state === 'shelf') caseRef.current.style.transform = g.shelf
-    delete caseRef.current.dataset.returning
-    setState('out')
-    entering.current = animateTo(caseRef.current, [{ transform: g.lift, offset: 0.3 }, g.box], {
-      duration: 950,
-      easing: 'cubic-bezier(0.3, 0.7, 0.2, 1)',
-    })
-    return entering.current
-  }, [measure])
-
-  const leave = useCallback(async () => {
-    if (busy.current || getState() !== 'out') return
-    entering.current = null
-    const g = geo.current
-    // Fade back to the screenshot's own pixels as it settles into place
-    caseRef.current.dataset.returning = ''
-    const done = await animateTo(caseRef.current, [{ transform: g.lift, offset: 0.65 }, g.shelf], {
-      duration: 700,
-      easing: 'cubic-bezier(0.5, 0, 0.3, 1)',
-    })
-    if (done && !busy.current && !entering.current && !hovering.current) setState('shelf')
-  }, [])
-
-  // First click: out of the box, lying closed in the middle of the screen
-  const focus = useCallback(async () => {
-    if (busy.current) return
-    busy.current = true
-    if (getState() === 'shelf') { busy.current = false; await enter(); busy.current = true }
-    else if (entering.current) await entering.current
-    const g = measure()
-    document.documentElement.style.overflow = 'hidden'
-    setState('focus')
-    await animateTo(caseRef.current, [{ transform: g.pop, offset: 0.45 }, g.screen], {
-      duration: 1000,
-      easing: 'cubic-bezier(0.45, 0, 0.2, 1)',
-    })
-    busy.current = false
-    openBtnRef.current?.focus({ preventScroll: true })
-  }, [enter, measure])
-
-  // Back into the box (Esc, backdrop or close button)
-  const unfocus = useCallback(async () => {
-    if (busy.current || getState() !== 'focus') return
-    busy.current = true
-    const g = geo.current
-    setState('out')
-    document.documentElement.style.overflow = ''
-    await animateTo(caseRef.current, [{ transform: g.pop, offset: 0.55 }, g.box], {
-      duration: 850,
-      easing: 'cubic-bezier(0.45, 0, 0.2, 1)',
-    })
-    busy.current = false
-    entering.current = Promise.resolve(true)
-    if (!hovering.current) leave()
-  }, [leave])
-
-  // Second click: open the case, out comes the tape, and away we go
-  const open = useCallback(async () => {
-    if (busy.current || getState() !== 'focus') return
-    busy.current = true
-    const g = geo.current
-    setState('open')
-    animateTo(lidRef.current, [g.lidOpen], { duration: 600, easing: 'cubic-bezier(0.3, 0.8, 0.3, 1)' })
-    await sleep(240)
-    await animateTo(slotRef.current, [g.tapeOut], { duration: 560, easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)' })
-    const r = slotRef.current.getBoundingClientRect()
-    setState('launch')
-    setLaunch({ cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: Math.max(r.width, r.height) })
-  }, [])
-
-  const activate = useCallback(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      window.location.assign(project.href)
-      return
-    }
-    if (getState() === 'focus') open()
-    else focus()
-  }, [focus, open, project.href])
-
-  useEffect(() => {
-    if (launchRef) launchRef.current = activate
-  }, [launchRef, activate])
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') unfocus() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [unfocus])
-
-  const onPanelClick = (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-    e.preventDefault()
-    activate()
-  }
-
-  const fontVar = { '--font-cover': cover.style.fontFamily }
-
-  const stage = (
-    <div
-      ref={stageRef}
-      className={styles.stage}
-      data-state="shelf"
-      style={fontVar}
-      role="dialog"
-      aria-modal="false"
-      aria-label={`${project.title} cassette`}
-    >
-      <div className={styles.backdrop} onClick={unfocus} />
-      <div ref={caseRef} className={styles.case} onClick={open}>
-        <div className={styles.caseInner}>
+  return (
+    <>
+      <a
+        {...sc.panelProps}
+        className={styles.panel}
+        style={{ backgroundColor: project.panel }}
+        aria-label={`${project.title}: take a tape out`}
+      >
+        <Image
+          ref={imgRef}
+          src={project.image}
+          width={project.width}
+          height={project.height}
+          alt={`${project.title} screenshot`}
+          sizes="(max-width: 760px) 100vw, 60vw"
+          priority={priority}
+          className={styles.shot}
+        />
+        <span className={styles.gap} aria-hidden="true" />
+      </a>
+      <ShowcaseStage sc={sc} label={`${project.title} cassette`} action="Open the tape" closeLabel="Put the tape back" style={fontVar}>
+        <div className={`${styles.caseInner} ${showcase.bob}`}>
           <div className={styles.back} />
           <div className={styles.tray} />
           <div ref={slotRef} className={styles.slot}>
@@ -380,48 +219,7 @@ export default function LabhairtVisual({ project, launchRef, priority }) {
             <div className={styles.lidBack}><span /></div>
           </div>
         </div>
-      </div>
-      <div className={styles.caption}>
-        <button ref={openBtnRef} type="button" className={styles.openButton} onClick={open}>
-          Open the tape
-        </button>
-      </div>
-      <button type="button" className={styles.close} onClick={unfocus} aria-label="Put the tape back">
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      </button>
-    </div>
-  )
-
-  return (
-    <>
-      <a
-        ref={panelRef}
-        href={project.href}
-        className={styles.panel}
-        style={{ backgroundColor: project.panel }}
-        data-state="shelf"
-        aria-label={`${project.title}: take a tape out`}
-        onPointerEnter={() => { hovering.current = true; enter() }}
-        onPointerLeave={() => { hovering.current = false; leave() }}
-        onFocus={enter}
-        onBlur={() => { if (!hovering.current) leave() }}
-        onClick={onPanelClick}
-      >
-        <Image
-          ref={imgRef}
-          src={project.image}
-          width={project.width}
-          height={project.height}
-          alt={`${project.title} screenshot`}
-          sizes="(max-width: 760px) 100vw, 60vw"
-          priority={priority}
-          className={styles.shot}
-        />
-        <span className={styles.gap} aria-hidden="true" />
-      </a>
-      {mounted && createPortal(stage, document.body)}
+      </ShowcaseStage>
       {launch && <LaunchLayer {...launch} href={project.href} style={fontVar} />}
     </>
   )
@@ -458,8 +256,8 @@ function LaunchLayer({ cx, cy, w, href, style }) {
 
   const h = w * CASSETTE_RATIO
   return createPortal(
-    <div className={styles.launchLayer} style={style} aria-hidden="true">
-      <div ref={bgRef} className={styles.launchBg} style={{ background: PAPER }} />
+    <div className={showcase.launchLayer} style={style} aria-hidden="true">
+      <div ref={bgRef} className={showcase.launchBg} style={{ background: PAPER }} />
       <div ref={tapeRef} className={styles.launchTape} style={{ left: cx - w / 2, top: cy - h / 2, width: w, height: h }}>
         <Cassette playing />
       </div>

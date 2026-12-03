@@ -35,82 +35,24 @@
   transition: filter 500ms ease;
 }
 
-.panel[data-state='out'] .gap { opacity: 1; }
+.panel[data-panel='out'] .gap { opacity: 1; }
 
-.panel[data-state='out'] .shot,
-.panel[data-state='out'] .gap {
+.panel[data-panel='out'] .shot,
+.panel[data-panel='out'] .gap {
   filter: saturate(0.85) brightness(0.92) blur(1.2px);
 }
-
-/* ---------- The 3D stage (fixed, above the page) ---------- */
-
-.stage {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  perspective: 1600px;
-  pointer-events: none;
-}
-
-.backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(52, 28, 36, 0.36);
-  -webkit-backdrop-filter: blur(14px) saturate(115%);
-  backdrop-filter: blur(14px) saturate(115%);
-  opacity: 0;
-  transition: opacity 650ms ease;
-}
-
-:global([data-theme='night']) .backdrop {
-  background: rgba(5, 8, 22, 0.55);
-}
-
-.stage[data-state='focus'] .backdrop,
-.stage[data-state='open'] .backdrop,
-.stage[data-state='launch'] .backdrop {
-  opacity: 1;
-}
-
-.stage[data-state='focus'] .backdrop { pointer-events: auto; }
 
 /* ---------- The case: a clear Norelco-style box, sized in units of
    --px (the case is 162 × 238 of them, like the tape in the screenshot) ---------- */
 
-.case {
+.caseInner {
   --px: calc(var(--w) / 162);
   --cover-bg: #e6b64b;
   --cover-text: #6b2030;
   --cover-accent: #b33236;
   --mono: 'Courier New', monospace;
   position: absolute;
-  width: var(--w);
-  height: var(--h);
-  transform-style: preserve-3d;
-  visibility: hidden;
-}
-
-.stage:not([data-state='shelf']) .case { visibility: visible; }
-.stage[data-state='focus'] .case { pointer-events: auto; cursor: pointer; }
-
-.caseInner {
-  position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
-}
-
-.stage[data-state='out'] .caseInner,
-.stage[data-state='focus'] .caseInner {
-  animation: bob 5.5s ease-in-out infinite;
-}
-
-@keyframes bob {
-  0%, 100% { transform: translate3d(0, 0, 0) rotateZ(0deg); }
-  50% { transform: translate3d(0, -1.2%, 0) rotateZ(-0.7deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .caseInner { animation: none !important; }
 }
 
 .back,
@@ -157,7 +99,7 @@
   filter: drop-shadow(calc(var(--px) * -2) calc(var(--px) * 3) calc(var(--px) * 3) rgba(0, 0, 0, 0.55));
 }
 
-.stage[data-state='launch'] .slot { visibility: hidden; }
+:global([data-stage='launch']) .slot { visibility: hidden; }
 
 /* Hinge side: the card's spine behind clear plastic, end walls top and bottom */
 .spine {
@@ -420,8 +362,8 @@
   transition: opacity 380ms ease 60ms;
 }
 
-.stage:not([data-state='shelf']) .shotFace { opacity: 0; }
-.stage .case[data-returning] .shotFace { opacity: 1; transition: opacity 260ms ease 380ms; }
+:global([data-stage]:not([data-stage='rest'])) .shotFace { opacity: 0; }
+:global([data-stage] [data-returning]) .shotFace { opacity: 1; transition: opacity 260ms ease 380ms; }
 
 /* Inside of the lid: the back of the card, seen through the plastic */
 .lidBack {
@@ -439,59 +381,6 @@
   inset: 16% 22% 16% 18%;
   background: repeating-linear-gradient(transparent 0 calc(var(--px) * 9), rgba(89, 89, 76, 0.2) calc(var(--px) * 9) calc(var(--px) * 10));
 }
-
-/* ---------- Focus-mode controls ---------- */
-
-.caption,
-.close {
-  position: absolute;
-  opacity: 0;
-  transition: opacity 400ms ease;
-}
-
-.stage[data-state='focus'] .caption,
-.stage[data-state='focus'] .close {
-  opacity: 1;
-  pointer-events: auto;
-  transition-delay: 450ms;
-}
-
-.caption {
-  left: 50%;
-  bottom: max(5vh, 1.5rem);
-  transform: translateX(-50%);
-}
-
-.openButton,
-.close {
-  font: inherit;
-  color: #fff8ef;
-  background: rgba(255, 248, 239, 0.12);
-  border: 1px solid rgba(255, 248, 239, 0.5);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  cursor: pointer;
-}
-
-.openButton {
-  padding: 0.75rem 1.25rem;
-  border-radius: 999px;
-  font-size: 0.95rem;
-  white-space: nowrap;
-}
-
-.close {
-  top: 1.25rem;
-  right: 1.25rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-}
-
-.openButton:hover,
-.close:hover { background: rgba(255, 248, 239, 0.24); }
 
 /* ---------- The cassette ---------- */
 
@@ -514,20 +403,7 @@
   .hub { animation: none; }
 }
 
-/* ---------- The hand-off: Labhairt's paper fades in as the tape flies past ---------- */
-
-.launchLayer {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  pointer-events: none;
-}
-
-.launchBg {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-}
+/* ---------- The hand-off ---------- */
 
 .launchTape {
   position: absolute;

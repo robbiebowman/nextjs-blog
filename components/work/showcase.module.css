@@ -1,0 +1,125 @@
+/* The fixed, full-screen stage the project objects move on */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  perspective: 1600px;
+  pointer-events: none;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(52, 28, 36, 0.36);
+  -webkit-backdrop-filter: blur(14px) saturate(115%);
+  backdrop-filter: blur(14px) saturate(115%);
+  opacity: 0;
+  transition: opacity 650ms ease;
+}
+
+:global([data-theme='night']) .backdrop {
+  background: rgba(5, 8, 22, 0.55);
+}
+
+.stage[data-stage='focus'] .backdrop,
+.stage[data-stage='open'] .backdrop,
+.stage[data-stage='launch'] .backdrop {
+  opacity: 1;
+}
+
+.stage[data-stage='focus'] .backdrop { pointer-events: auto; }
+
+.object {
+  position: absolute;
+  width: var(--w);
+  height: var(--h);
+  transform-style: preserve-3d;
+  visibility: hidden;
+}
+
+.stage:not([data-stage='rest']) .object { visibility: visible; }
+.stage[data-stage='focus'] .object { pointer-events: auto; cursor: pointer; }
+
+/* Focus-mode controls */
+.caption,
+.close {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+
+.stage[data-stage='focus'] .caption,
+.stage[data-stage='focus'] .close {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 450ms;
+}
+
+.caption {
+  left: 50%;
+  bottom: max(5vh, 1.5rem);
+  transform: translateX(-50%);
+}
+
+.openButton,
+.close {
+  font: inherit;
+  color: #fff8ef;
+  background: rgba(255, 248, 239, 0.12);
+  border: 1px solid rgba(255, 248, 239, 0.5);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.openButton {
+  padding: 0.75rem 1.25rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+.close {
+  top: 1.25rem;
+  right: 1.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+.openButton:hover,
+.close:hover { background: rgba(255, 248, 239, 0.24); }
+
+/* A soft bob while the object is up */
+.bob { transform-style: preserve-3d; }
+
+.stage[data-stage='out'] .bob,
+.stage[data-stage='focus'] .bob {
+  animation: bob 5.5s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translate3d(0, 0, 0) rotateZ(0deg); }
+  50% { transform: translate3d(0, -1.2%, 0) rotateZ(-0.7deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bob { animation: none !important; }
+}
+
+/* The full-screen hand-off layer */
+.launchLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+
+.launchBg {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}

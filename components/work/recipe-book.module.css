@@ -1,0 +1,192 @@
+/* ---------- The card ---------- */
+
+.panel {
+  position: relative;
+  display: block;
+  height: clamp(16rem, 34vw, 27rem);
+  border-radius: 1rem;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.cover {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: auto;
+  height: 78%;
+  transform: translate(-50%, -50%);
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: 0 24px 40px -14px rgba(0, 0, 0, 0.6), inset 4px 0 0 rgba(0, 0, 0, 0.2);
+}
+
+/* The 3D book takes its place while it's up */
+.panel[data-panel='out'] .cover { opacity: 0; }
+
+/* ---------- The book: spine on the left at x = 0, front board at z = +d/2 ---------- */
+
+.book {
+  position: absolute;
+  inset: 0;
+  --green: #0f2f29;
+}
+
+.shadow,
+.backBoard,
+.spine,
+.foreEdge,
+.topEdge,
+.bottomEdge,
+.page,
+.leaf,
+.frontBoard {
+  position: absolute;
+}
+
+.shadow {
+  inset: 4% -2% -3% 4%;
+  transform: translateZ(calc(var(--d) * -0.5 - 1px));
+  background: rgba(30, 20, 10, 0.5);
+  filter: blur(calc(var(--h) * 0.03));
+  border-radius: 6px;
+}
+
+:global([data-stage='rest']) .shadow { opacity: 0; }
+
+.backBoard {
+  inset: 0;
+  transform: translateZ(calc(var(--d) * -0.5)) rotateY(180deg);
+  border-radius: 5px 2px 2px 5px;
+  background: linear-gradient(90deg, #0c2722, var(--green) 12%, #123a33);
+  backface-visibility: hidden;
+}
+
+.spine {
+  left: calc(var(--d) * -0.5);
+  width: var(--d);
+  height: 100%;
+  transform: rotateY(-90deg);
+  border-radius: 3px;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.08) 35%, rgba(255, 255, 255, 0.12) 55%, rgba(0, 0, 0, 0.3)),
+    url('/images/work/recipe-book/spine.jpg') center / 100% 100%;
+  backface-visibility: hidden;
+}
+
+/* The page block's edges */
+.foreEdge,
+.topEdge,
+.bottomEdge {
+  backface-visibility: hidden;
+  background-color: #efe8d8;
+}
+
+.foreEdge {
+  left: calc(var(--pl) + var(--pw) - var(--bd) / 2);
+  top: var(--pt);
+  width: var(--bd);
+  height: var(--ph);
+  transform: rotateY(90deg);
+  background-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.1), transparent 8%, transparent 92%, rgba(0, 0, 0, 0.12)),
+    repeating-linear-gradient(90deg, rgba(120, 100, 70, 0.22) 0 1px, transparent 1px 2.5px);
+}
+
+.topEdge,
+.bottomEdge {
+  left: var(--pl);
+  width: var(--pw);
+  height: var(--bd);
+  background-image:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.18), transparent 10%),
+    repeating-linear-gradient(180deg, rgba(120, 100, 70, 0.22) 0 1px, transparent 1px 2.5px);
+}
+
+.topEdge {
+  top: calc(var(--pt) - var(--bd) / 2);
+  transform: rotateX(90deg);
+}
+
+.bottomEdge {
+  top: calc(var(--pt) + var(--ph) - var(--bd) / 2);
+  transform: rotateX(-90deg);
+}
+
+/* Pages: the book's own, rendered from its PDF */
+.page {
+  left: var(--pl);
+  top: var(--pt);
+  width: var(--pw);
+  height: var(--ph);
+  background-color: #fbf8f1;
+  background-size: 100% 100%;
+  backface-visibility: hidden;
+}
+
+/* Shade toward the gutter */
+.page::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(60, 40, 20, 0.22), rgba(60, 40, 20, 0.06) 7%, transparent 16%);
+  pointer-events: none;
+}
+
+.rightPage { transform: translateZ(calc(var(--d) * 0.5 - var(--c) - 4px)); }
+
+.leaf {
+  left: var(--pl);
+  top: var(--pt);
+  width: var(--pw);
+  height: var(--ph);
+  transform-origin: calc(var(--pl) * -1) center;
+  transform-style: preserve-3d;
+}
+
+.leaf .page { left: 0; top: 0; }
+
+.leafBack { transform: rotateY(180deg); }
+
+.leafBack::after {
+  background: linear-gradient(270deg, rgba(60, 40, 20, 0.22), rgba(60, 40, 20, 0.06) 7%, transparent 16%);
+}
+
+/* The front board: the printed cover outside, green endpaper inside */
+.frontBoard {
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+}
+
+.coverFace,
+.endpaper {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.coverFace {
+  border-radius: 2px 5px 5px 2px;
+  background-size: 100% 100%;
+  box-shadow: inset calc(var(--h) * 0.007) 0 0 rgba(0, 0, 0, 0.22);
+}
+
+.coverFace::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.25), transparent 3%, rgba(255, 255, 255, 0.08) 4%, transparent 7%),
+    linear-gradient(125deg, rgba(255, 255, 255, 0.1), transparent 40%);
+}
+
+.endpaper {
+  transform: rotateY(180deg);
+  border-radius: 5px 2px 2px 5px;
+  background:
+    linear-gradient(270deg, rgba(0, 0, 0, 0.35), transparent 6%),
+    radial-gradient(circle at 30% 20%, rgba(255, 255, 255, 0.05), transparent 60%),
+    var(--green);
+  box-shadow: inset 0 0 0 calc(var(--h) * 0.012) #123a33;
+}
