@@ -7,6 +7,7 @@ import Cloudscape from '../components/cloudscape'
 import LabhairtVisual from '../components/work/labhairt-visual'
 import RecipeBookVisual from '../components/work/recipe-book-visual'
 import PsycleVisual from '../components/work/psycle-visual'
+import WeddingVisual from '../components/work/wedding-visual'
 import styles from '../styles/home.module.css'
 
 const work = [
@@ -67,6 +68,7 @@ const work = [
     panel: '#d5dcc6',
     variant: 'screen',
     span: 'wide',
+    interactive: 'wedding',
   },
 ]
 
@@ -93,7 +95,7 @@ function ArrowIcon() {
   )
 }
 
-const interactiveVisuals = { labhairt: LabhairtVisual, recipe: RecipeBookVisual, psycle: PsycleVisual }
+const interactiveVisuals = { labhairt: LabhairtVisual, recipe: RecipeBookVisual, psycle: PsycleVisual, wedding: WeddingVisual }
 
 function WorkCard({ project, priority }) {
   const launchRef = useRef(null)

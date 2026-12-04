@@ -1,0 +1,180 @@
+/* ---------- The card ---------- */
+
+.panel {
+  position: relative;
+  display: block;
+  height: clamp(16rem, 34vw, 27rem);
+  border-radius: 1rem;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.shot {
+  position: absolute;
+  left: 9%;
+  top: 12%;
+  width: 91%;
+  max-width: none;
+  height: auto;
+  border-radius: 0.6rem 0 0 0;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- The diorama: the painting, W x H, in layers ---------- */
+
+/* How far apart the layers are: 0 is the flat painting */
+@property --spread {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+.world {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+.tilt {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+}
+
+/* Each layer stands var(--z) steps back in the box */
+.layer,
+.box {
+  --spread: 0;
+  transition: --spread 700ms cubic-bezier(0.3, 0.7, 0.2, 1) 80ms;
+}
+
+.layer {
+  position: absolute;
+  transform: translateZ(calc(var(--z) * var(--spread) * var(--depth) * -1px));
+}
+
+.layer img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  /* A paper cut-out's shadow on the layer behind, only once the layers part */
+  filter: drop-shadow(0 0 0 rgba(40, 30, 10, 0));
+  transition: filter 500ms ease 150ms;
+}
+
+:global([data-stage='out']) :is(.layer, .box) { --spread: 0.8; }
+
+:global([data-stage='focus']) :is(.layer, .box),
+:global([data-stage='open']) :is(.layer, .box),
+:global([data-stage='launch']) :is(.layer, .box) {
+  --spread: 1.5;
+  /* Back to front, a beat apart, with a little spring: the pop-up */
+  transition: --spread 900ms cubic-bezier(0.3, 1.45, 0.45, 1) calc(var(--i, 0) * 45ms);
+}
+
+/* The box: as deep as the back layer, plus a little */
+.box {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+  --len: calc(10.6 * var(--spread) * var(--depth) * 1px);
+}
+
+.back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: translateZ(calc(-1 * var(--len)));
+}
+
+.wall {
+  position: absolute;
+  background: linear-gradient(var(--to), #efe6d2, #d9cba9 70%, #c9b991);
+  box-shadow: inset 0 0 0 1px rgba(120, 95, 50, 0.18);
+}
+
+.wall[data-wall='left'] { --to: to right; left: 0; top: 0; height: 100%; width: var(--len); transform-origin: 0 50%; transform: rotateY(90deg); }
+.wall[data-wall='right'] { --to: to left; right: 0; top: 0; height: 100%; width: var(--len); transform-origin: 100% 50%; transform: rotateY(-90deg); }
+.wall[data-wall='top'] { --to: to bottom; left: 0; top: 0; width: 100%; height: var(--len); transform-origin: 50% 0; transform: rotateX(-90deg); }
+.wall[data-wall='bottom'] { --to: to top; left: 0; bottom: 0; width: 100%; height: var(--len); transform-origin: 50% 100%; transform: rotateX(90deg); }
+
+:global([data-stage]:not([data-stage='rest'])) .layer:not([data-layer='sky']) img {
+  filter: drop-shadow(0 6px 7px rgba(40, 30, 10, 0.3));
+}
+
+/* Clouds drift while it is in the middle of the screen */
+.drift { will-change: transform; }
+
+:global([data-stage='focus']) .drift { animation: drift 14s ease-in-out infinite alternate; }
+
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(2.5%); }
+}
+
+/* ---------- The paper mount, and the vines and flowers on it ---------- */
+
+.mount {
+  position: absolute;
+  inset: -5.5% -3.5% -7% -3.5%;
+  border-radius: 10px;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateZ(calc(var(--depth) * 0.4px));
+  transition: opacity 400ms ease;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 30px rgba(40, 30, 10, 0.35));
+}
+
+/* The opening: paper all round it, and the shade of the box inside */
+.window {
+  position: absolute;
+  left: calc(3.5% / 1.07);
+  right: calc(3.5% / 1.07);
+  top: calc(5.5% / 1.125);
+  bottom: calc(7% / 1.125);
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 200vmax #f4ecda,
+    inset 0 0 0 1px rgba(120, 95, 50, 0.35),
+    inset 0 10px 22px rgba(60, 40, 10, 0.4);
+}
+
+.vines,
+.flowers {
+  position: absolute;
+  left: -3%;
+  width: 106%;
+  height: auto;
+  max-width: none;
+  opacity: 0;
+  transition: opacity 400ms ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+.vines {
+  top: -10%;
+  transform: translateZ(calc(var(--depth) * 1px));
+}
+
+.flowers {
+  bottom: -12%;
+  transform: translateZ(calc(var(--depth) * 1.3px));
+}
+
+:global([data-stage]:not([data-stage='rest'])) .mount,
+:global([data-stage]:not([data-stage='rest'])) .vines,
+:global([data-stage]:not([data-stage='rest'])) .flowers {
+  opacity: 1;
+  transition-delay: 220ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layer,
+  .layer img { transition: none; }
+}
