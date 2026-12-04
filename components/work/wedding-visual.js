@@ -17,7 +17,7 @@ import { ShowcaseStage, animateTo, s3, useShowcase } from './showcase'
  */
 
 // Where the model rests in the card: centre and width, as fractions of the card
-const REST = { cx: 0.33, cy: 0.6, w: 0.82 }
+const REST = { cx: 0.35, cy: 0.62, w: 0.68 }
 const ASPECT = 1.5
 const SITE_BG = '#d6d3d1' // the site's own backdrop while its painting loads
 
@@ -80,6 +80,7 @@ export default function WeddingVisual({ project, launchRef, priority }) {
     },
     hooks: {
       enter: () => {
+        setNear(true) // on touch screens nothing loads until the first tap
         const s = sceneRef.current
         if (!s) return
         s.setAlive(true)
@@ -118,9 +119,11 @@ export default function WeddingVisual({ project, launchRef, priority }) {
     },
   })
 
-  // Start loading the model once the card is near the screen
+  // Start loading the model once the card is near the screen (where there is a
+  // mouse to hover with; touch screens wait for a tap, to spare their data)
   useEffect(() => {
     if (!sc.mounted || near) return
+    if (!window.matchMedia('(hover: hover)').matches && navigator.maxTouchPoints > 0) return
     const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setNear(true) }, { rootMargin: '600px' })
     io.observe(sc.panelRef.current)
     return () => io.disconnect()
@@ -209,6 +212,11 @@ export default function WeddingVisual({ project, launchRef, priority }) {
         />
       </a>
       <ShowcaseStage sc={sc} label={`${project.title}: the château in miniature`} action="Visit the site" closeLabel="Put the model back">
+        {!ready && (
+          // Until the model has loaded, its still stands in for it
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={project.restImage} alt="" className={styles.fallback} />
+        )}
         <canvas ref={canvasRef} className={styles.canvas} data-chateau="" />
       </ShowcaseStage>
       {launch && createPortal(

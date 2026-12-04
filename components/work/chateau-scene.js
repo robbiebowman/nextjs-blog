@@ -17,12 +17,13 @@ const DIR = '/models/chateau'
 export const ASPECT = 1.5 // the canvas's width : height
 
 // Camera views: yaw (degrees round from the front), pitch (degrees above the
-// horizon), zoom (1 frames the whole model), target lift (model units)
+// horizon), fit (how much of the frame the model fills, 0 to aim freely
+// instead), zoom and aim (for free aiming)
 export const VIEWS = {
-  rest: { yaw: -16, pitch: 34, zoom: 1.0, lift: 0 },
-  hover: { yaw: -24, pitch: 31, zoom: 1.04, lift: 0 },
-  focus: { yaw: -20, pitch: 30, zoom: 1.2, lift: 0 },
-  dive: { yaw: -2, pitch: 16, zoom: 7.5, lift: 0.02, aim: [0.0, 0.05, 0.06] },
+  rest: { yaw: -16, pitch: 34, fit: 0.88, zoom: 1, lift: 0 },
+  hover: { yaw: -24, pitch: 31, fit: 0.88, zoom: 1, lift: 0 },
+  focus: { yaw: -20, pitch: 30, fit: 0.92, zoom: 1, lift: 0 },
+  dive: { yaw: -2, pitch: 16, fit: 0, zoom: 7.5, lift: 0.02, aim: [0.0, 0.05, 0.06] },
 }
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -110,6 +111,7 @@ export function createChateau(canvas, { onReady } = {}) {
 
   let radius = 1
   let center = new THREE.Vector3()
+  let hull = [] // points sampled over the model, for fitting it in frame
   let ready = false
   const birds = []
   const clouds = []
@@ -142,7 +144,14 @@ export function createChateau(canvas, { onReady } = {}) {
     center = new THREE.Vector3(sphere.center.x, box.min.y + (box.max.y - box.min.y) * 0.2, sphere.center.z)
     radius = sphere.radius
     shadow.position.set(0, box.min.y - 0.002, 0.01)
-    shadow.scale.set((box.max.x - box.min.x) * 1.35, (box.max.z - box.min.z) * 1.5, 1)
+    shadow.scale.set((box.max.x - box.min.x) * 1.12, (box.max.z - box.min.z) * 1.2, 1)
+    m.updateMatrixWorld(true)
+    m.traverse((o) => {
+      if (!o.isMesh) return
+      const pos = o.geometry.attributes.position
+      const step = Math.max(1, Math.floor(pos.count / 700))
+      for (let i = 0; i < pos.count; i += step) hull.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld))
+    })
 
     // Birds wheel above the vineyards behind the house
     for (let i = 0; i < 6; i++) {
@@ -155,7 +164,7 @@ export function createChateau(canvas, { onReady } = {}) {
     const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
     for (let i = 0; i < 3; i++) {
       const c = makeCloud(rng)
-      c.userData = { x: -0.5 + i * 0.45, y: 0.26 + (i % 2) * 0.04, z: -0.42 + i * 0.1, speed: 0.01 + i * 0.003 }
+      c.userData = { x: -0.5 + i * 0.45, y: 0.2 + (i % 2) * 0.03, z: -0.42 + i * 0.1, speed: 0.01 + i * 0.003 }
       world.add(c)
       clouds.push(c)
     }
@@ -174,12 +183,8 @@ export function createChateau(canvas, { onReady } = {}) {
     }
   }
 
-  function placeCamera() {
-    const v = cur
-    const yaw = THREE.MathUtils.degToRad(v.yaw + nudge.x)
-    const pitch = THREE.MathUtils.degToRad(Math.max(6, Math.min(70, v.pitch + nudge.y)))
-    const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 0.8 / v.zoom
-    const target = center.clone().add(new THREE.Vector3(v.aim[0], v.aim[1] + v.lift, v.aim[2]))
+  const ndc = new THREE.Vector3()
+  function setCamera(target, dist, yaw, pitch) {
     camera.position.set(
       target.x + dist * Math.cos(pitch) * Math.sin(yaw),
       target.y + dist * Math.sin(pitch),
@@ -189,6 +194,55 @@ export function createChateau(canvas, { onReady } = {}) {
     camera.far = dist + radius * 4
     camera.updateProjectionMatrix()
     camera.lookAt(target)
+    camera.updateMatrixWorld()
+  }
+
+  // The model's extent on screen, in normalised device coordinates
+  function extent() {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
+    for (const p of hull) {
+      ndc.copy(p).project(camera)
+      if (ndc.x < x0) x0 = ndc.x
+      if (ndc.x > x1) x1 = ndc.x
+      if (ndc.y < y0) y0 = ndc.y
+      if (ndc.y > y1) y1 = ndc.y
+    }
+    return { x0, x1, y0, y1 }
+  }
+
+  function placeCamera() {
+    const v = cur
+    const yaw = THREE.MathUtils.degToRad(v.yaw + nudge.x)
+    const pitch = THREE.MathUtils.degToRad(Math.max(6, Math.min(70, v.pitch + nudge.y)))
+    const base = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 0.8
+    const target = center.clone().add(new THREE.Vector3(v.aim[0], v.aim[1] + v.lift, v.aim[2]))
+    // Free aim: distance from zoom
+    const free = base / v.zoom
+    let dist = free
+    let shift = [0, 0]
+    // Fitted: move in or out until the model fills the frame, then shift the
+    // lens so it sits in the middle
+    const w = Math.min(1, v.fit / 0.9)
+    if (w > 0 && hull.length) {
+      let d = base
+      for (let i = 0; i < 3; i++) {
+        setCamera(target, d, yaw, pitch)
+        const e = extent()
+        const k = Math.max((e.x1 - e.x0) / 2, (e.y1 - e.y0) / 2) / (v.fit || 0.96)
+        d *= k
+      }
+      setCamera(target, d, yaw, pitch)
+      const e = extent()
+      shift = [(e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2]
+      dist = free + (d - free) * w
+      shift = [shift[0] * w, shift[1] * w]
+    }
+    setCamera(target, dist, yaw, pitch)
+    if (shift[0] || shift[1]) {
+      camera.projectionMatrix.elements[8] += shift[0]
+      camera.projectionMatrix.elements[9] += shift[1]
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+    }
   }
 
   function draw() {
@@ -210,7 +264,7 @@ export function createChateau(canvas, { onReady } = {}) {
     if (tween) {
       const t = Math.min(1, (now - tween.start) / tween.duration)
       const k = tween.easing(t)
-      for (const key of ['yaw', 'pitch', 'zoom', 'lift']) cur[key] = tween.from[key] + (tween.to[key] - tween.from[key]) * k
+      for (const key of ['yaw', 'pitch', 'zoom', 'lift', 'fit']) cur[key] = tween.from[key] + (tween.to[key] - tween.from[key]) * k
       cur.aim = tween.from.aim.map((a, i) => a + ((tween.to.aim || [0, 0, 0])[i] - a) * k)
       if (tween.living != null) setLiving(tween.fromLiving + (tween.living - tween.fromLiving) * k)
       if (t >= 1) {
