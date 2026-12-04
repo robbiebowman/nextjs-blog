@@ -36,6 +36,7 @@
     "remark-html": "^15.0.1",
     "styled-components": "^5.3.3",
     "swr": "^1.2.1",
-    "tailwind-merge": "^2.3.0"
+    "tailwind-merge": "^2.3.0",
+    "three": "^0.187.0"
   }
 }

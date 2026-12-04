@@ -63,6 +63,7 @@ const work = [
     href: 'https://wedding-site-five-ruby.vercel.app',
     linkLabel: 'Visit',
     image: '/images/work/wedding.jpg',
+    restImage: '/images/work/wedding-rest.webp',
     width: 1440,
     height: 900,
     panel: '#d5dcc6',
