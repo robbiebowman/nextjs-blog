@@ -262,7 +262,15 @@ float density(vec3 p, bool full, float t) {
   return max(d, 0.0);
 }
 
-float viewDensity(float raw) { return min(raw * 14.0, 1.0); }
+// How opaque cloud looks along the view ray. Most cloud turns solid quickly,
+// for crisp cumulus outlines, but a slow, large pattern softens some clouds so
+// their outer layers are translucent veils
+float viewDensity(float raw, vec3 p) {
+  vec3 q = p + vec3(uTime * 0.4, 0.0, uTime * 0.15) + uOffset;
+  float wisp = smoothstep(0.3, 0.7, textureLod(uShape, q * 0.0021 + vec3(0.7, 0.3, 0.5), 0.0).g);
+  float x = clamp(raw / mix(0.16, 0.6, wisp), 0.0, 1.0);
+  return pow(x, mix(1.2, 1.8, wisp));
+}
 float lightDensity(float raw) { return min(raw * 4.0, 1.0); }
 
 float hg(float c, float g) {
@@ -318,7 +326,7 @@ void main() {
       continue;
     }
     float raw = density(p, true, t);
-    float d = viewDensity(raw);
+    float d = viewDensity(raw, p);
     tFine = t + dt;
     if (d > 0.001) {
       empty = 0;
