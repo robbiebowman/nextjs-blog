@@ -1,23 +1,121 @@
 import { useEffect, useRef } from 'react'
 
 /*
- * Volumetric golden-hour (or moonlit) clouds.
+ * Flying through a vast field of daytime cumulus.
  *
- * A real 3D scene: a thick layer of cloud between y = 0 and y = CLOUD_TOP,
- * ray-marched through a baked 3D noise texture. The camera sits inside the layer
- * and drifts slowly forward along a channel through the clouds. On load the
- * channel opens around the camera (uOpen). The cursor nudges the view very
- * slightly and is projected into the world (uCursor) for world-space effects.
+ * A real 3D scene: a layer of cumulus between y = CLOUD_BASE and y = CLOUD_TOP,
+ * ray-marched through baked 3D noise, with a sea of cloud along its floor, open
+ * blue sky above and a thin layer of high, wispy cloud higher still. The camera
+ * flies forward through the middle of the layer along a gently winding path,
+ * yawing and banking into its turns; a corridor along that path is kept clear,
+ * so towers slide past on either side without the camera ever flying into one.
+ * The cursor nudges the view very slightly and is projected into the world
+ * (uCursor) for world-space effects.
+ *
+ * The noise is the Perlin-Worley kind used for film and game skies: a billowy
+ * shape texture whose edges are eaten into by a finer Worley texture, which is
+ * what gives cumulus their crisp cauliflower outline. Both are baked on the GPU
+ * at load. Each frame jitters where the march starts and blends with the last,
+ * so the march noise averages away instead of showing as grain.
  */
 
-const NOISE_SIZE = 64
-const CLOUD_TOP = 9.0
-const CAM_HEIGHT = 4.2
-const DRIFT_SPEED = 0.22 // world units per second
+const SHAPE_SIZE = 128
+const DETAIL_SIZE = 64
+const CLOUD_BASE = 0.0
+const CLOUD_TOP = 75.0
+const CAM_HEIGHT = 30.0
+const CIRRUS_HEIGHT = 160.0
+const FLY_SPEED = 3.0 // world units per second
+const NOISE_OFFSET = [0, 0, 0]
+const SUN_DIR = [-0.7, 0.55, 0.3] // high, to the left and a little behind: lit faces, shadowed flanks
+
+// The flight path wanders sideways as it goes; the shader keeps a corridor
+// along it clear. Same formula in both places.
+const PATH = [22, 0.011, 9, 0.029] // amplitude, frequency, amplitude, frequency
+const pathX = (z) => PATH[0] * Math.sin(z * PATH[1]) + PATH[2] * Math.sin(z * PATH[3])
+const pathSlope = (z) => PATH[0] * PATH[1] * Math.cos(z * PATH[1]) + PATH[2] * PATH[3] * Math.cos(z * PATH[3])
 
 const VERT = `#version 300 es
-in vec2 a;
+layout(location = 0) in vec2 a;
 void main() { gl_Position = vec4(a, 0.0, 1.0); }
+`
+
+// Tileable Perlin and Worley noise, one slice of a 3D texture per draw
+const BAKE = `#version 300 es
+precision highp float;
+uniform float uZ;
+uniform float uSize;
+uniform int uMode; // 0: shape, 1: detail
+out vec4 o;
+
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+// 1 at the feature points, falling to 0 between them
+float worley(vec3 p, float freq) {
+  vec3 x = p * freq;
+  vec3 id = floor(x);
+  vec3 f = fract(x);
+  float md = 1.0;
+  for (int k = -1; k <= 1; k++)
+  for (int j = -1; j <= 1; j++)
+  for (int i = -1; i <= 1; i++) {
+    vec3 o = vec3(i, j, k);
+    vec3 h = hash33(mod(id + o, freq) + freq * 7.31);
+    vec3 d = o + h - f;
+    md = min(md, dot(d, d));
+  }
+  return 1.0 - sqrt(md);
+}
+
+float worleyFbm(vec3 p, float freq) {
+  return worley(p, freq) * 0.625 + worley(p, freq * 2.0) * 0.25 + worley(p, freq * 4.0) * 0.125;
+}
+
+float grad(vec3 i, vec3 f, vec3 o, float freq, float seed) {
+  vec3 g = normalize(hash33(mod(i + o, freq) + seed) * 2.0 - 1.0);
+  return dot(g, f - o);
+}
+
+float perlin(vec3 p, float freq, float seed) {
+  vec3 x = p * freq;
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(
+    mix(mix(grad(i, f, vec3(0, 0, 0), freq, seed), grad(i, f, vec3(1, 0, 0), freq, seed), u.x),
+        mix(grad(i, f, vec3(0, 1, 0), freq, seed), grad(i, f, vec3(1, 1, 0), freq, seed), u.x), u.y),
+    mix(mix(grad(i, f, vec3(0, 0, 1), freq, seed), grad(i, f, vec3(1, 0, 1), freq, seed), u.x),
+        mix(grad(i, f, vec3(0, 1, 1), freq, seed), grad(i, f, vec3(1, 1, 1), freq, seed), u.x), u.y),
+    u.z);
+}
+
+float perlinFbm(vec3 p, float freq) {
+  float s = 0.0, a = 1.0, n = 0.0;
+  for (int k = 0; k < 5; k++) {
+    s += perlin(p, freq, float(k) * 17.31) * a;
+    n += a;
+    a *= 0.5;
+    freq *= 2.0;
+  }
+  return clamp(s / n * 1.1 + 0.5, 0.0, 1.0);
+}
+
+void main() {
+  vec3 p = vec3(gl_FragCoord.xy / uSize, uZ);
+  if (uMode == 0) {
+    float wf = worleyFbm(p, 4.0);
+    float pf = perlinFbm(p, 4.0);
+    // Perlin billows, pinched into cells by the Worley noise
+    float pw = clamp(wf + pf * (1.0 - wf) - 0.35, 0.0, 1.0) / 0.65;
+    o = vec4(pw, wf, worleyFbm(p, 8.0), worleyFbm(p, 16.0));
+  } else {
+    o = vec4(worleyFbm(p, 2.0), worleyFbm(p, 4.0), worleyFbm(p, 8.0), 1.0);
+  }
+}
 `
 
 const FRAG = `#version 300 es
@@ -26,96 +124,138 @@ precision highp sampler3D;
 
 uniform vec2 uRes;
 uniform float uTime;
+uniform float uFrame;
 uniform vec3 uCamPos;
 uniform mat3 uCamMat;
 uniform vec3 uSunDir;
-uniform vec3 uMoonDir;
-uniform float uNight;      // 0 = golden hour, 1 = moonlit night
 uniform vec3 uCursor;
 uniform float uCursorAmt;
-uniform float uOpen;       // 0 = inside dense cloud, 1 = channel fully open
-uniform float uReveal;     // brief fade-in from a warm white
-uniform sampler3D uNoise;
+uniform float uReveal;     // brief fade-in from a pale haze
+uniform float uBlend;      // how much of the last frame to keep
+uniform sampler3D uShape;
+uniform sampler3D uDetail;
+uniform sampler2D uHistory;
+uniform vec3 uOffset;      // where in the noise the scene sits
 
 out vec4 outColor;
 
+const float BASE = ${CLOUD_BASE.toFixed(2)};
 const float TOP = ${CLOUD_TOP.toFixed(2)};
-const vec3 SUN = vec3(1.0, 0.64, 0.38);
-const vec3 MOON = vec3(0.62, 0.72, 1.0);
+const float CIRRUS = ${CIRRUS_HEIGHT.toFixed(2)};
+const float CAM_Y = ${CAM_HEIGHT.toFixed(2)};
+const vec4 PATH = vec4(${PATH.map((v) => v.toFixed(4)).join(', ')});
+const float SIGMA = 2.0;      // extinction at full density, per world unit, for light
+const float SIGMA_VIEW = 7.0; // and along the view ray: denser, so silhouettes are crisp
+const float PI = 3.14159265;
+const vec3 SUN = vec3(1.0, 0.98, 0.94) * 3.6;
+const vec3 AMB_TOP = vec3(0.95, 1.05, 1.32);
+const vec3 AMB_BOT = vec3(0.52, 0.60, 0.82);
+const vec3 HAZE = vec3(0.80, 0.86, 0.94);
+const float HAZE_DENSITY = 0.0045;
+const float MAX_T = 650.0;
 
-float hash13(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.zyx + 31.32);
-  return fract((p.x + p.y) * p.z);
+// Interleaved gradient noise: an even, low-discrepancy jitter per pixel
+float ign(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
-vec3 daySky(vec3 rd) {
-  float h = rd.y;
-  vec3 col = mix(vec3(1.0, 0.70, 0.48), vec3(0.98, 0.56, 0.47), smoothstep(0.0, 0.12, h));
-  col = mix(col, vec3(0.27, 0.26, 0.55), smoothstep(0.04, 0.38, h));
-  col = mix(col, vec3(0.86, 0.52, 0.50), smoothstep(0.0, -0.3, h));
-  float s = max(dot(rd, uSunDir), 0.0);
-  col += SUN * (pow(s, 18.0) * 0.25 + pow(s, 120.0) * 0.7 + pow(s, 1600.0) * 6.0);
-  return col;
+float remap(float x, float a, float b, float c, float d) {
+  return c + (x - a) / (b - a) * (d - c);
 }
 
-vec3 nightSky(vec3 rd) {
-  float h = rd.y;
-  vec3 col = mix(vec3(0.13, 0.16, 0.30), vec3(0.05, 0.07, 0.17), smoothstep(0.0, 0.25, h));
-  col = mix(col, vec3(0.015, 0.02, 0.06), smoothstep(0.2, 0.8, h));
-  col = mix(col, vec3(0.08, 0.09, 0.18), smoothstep(0.0, -0.3, h));
-  vec3 g = rd * 300.0;
-  vec3 cell = floor(g);
-  float pick = step(0.986, hash13(cell));
-  vec3 jit = vec3(hash13(cell + 1.7), hash13(cell + 3.1), hash13(cell + 5.3)) * 0.5 + 0.25;
-  float star = pick * smoothstep(0.3, 0.0, length(fract(g) - jit)) * (0.4 + 0.6 * hash13(cell + 9.0));
-  float tw = 0.65 + 0.35 * sin(uTime * (1.2 + hash13(cell + 7.0) * 2.5) + hash13(cell) * 40.0);
-  col += star * tw * smoothstep(0.02, 0.25, h) * vec3(0.9, 0.93, 1.0) * 2.2;
-  float m = max(dot(rd, uMoonDir), 0.0);
-  col += MOON * (pow(m, 12.0) * 0.12 + pow(m, 200.0) * 0.35);
-  col += vec3(1.0, 0.98, 0.92) * smoothstep(0.99955, 0.9997, m) * 3.0;
-  return col;
+float pathX(float z) {
+  return PATH.x * sin(z * PATH.y) + PATH.z * sin(z * PATH.w);
 }
 
+// Display-space sky: deep blue overhead, paling into haze at the horizon
 vec3 skyColor(vec3 rd) {
-  return mix(daySky(rd), nightSky(rd), uNight);
+  float h = max(rd.y, 0.0);
+  vec3 col = mix(HAZE, vec3(0.37, 0.54, 0.80), pow(smoothstep(0.0, 0.9, h), 0.55));
+  float s = max(dot(rd, uSunDir), 0.0);
+  col += vec3(0.12, 0.11, 0.08) * pow(s, 6.0) + vec3(0.25) * pow(s, 300.0);
+  return col;
 }
 
-float density(vec3 p) {
-  float h = p.y / TOP;
+// High, thin cloud on a flat layer: broad faint veils and fibres combed by the wind
+float cirrus(vec3 ro, vec3 rd) {
+  if (rd.y < 0.02) return 0.0;
+  vec2 uv = (ro + rd * ((CIRRUS - ro.y) / rd.y)).xz;
+  uv += vec2(uTime * 0.9, uTime * 0.2);
+  uv = mat2(0.8, -0.6, 0.6, 0.8) * uv;
+  vec2 warp = textureLod(uShape, vec3(uv * 0.0012, 0.6), 0.0).gb - 0.48;
+  vec2 w = uv + warp * 120.0;
+  float veil = textureLod(uShape, vec3(w * 0.0016, 0.21), 0.0).r;
+  veil = smoothstep(0.5, 0.95, veil);
+  float fibre = textureLod(uDetail, vec3(w.x * 0.0013, w.y * 0.012, 0.37), 0.0).r;
+  fibre = smoothstep(0.42, 0.75, fibre) * smoothstep(0.1, 0.6, veil);
+  return clamp(veil * 0.5 + fibre * 0.4, 0.0, 0.8) * smoothstep(0.02, 0.3, rd.y);
+}
+
+// Cumulus "raw" density at p, before it is sharpened: the view ray sharpens it a
+// lot (crisp outlines), lighting only a little (soft, rounded shading). The
+// cheap version skips the detail erosion. t is the distance from the eye.
+float density(vec3 p, bool full, float t) {
+  float h = (p.y - BASE) / (TOP - BASE);
   if (h < 0.0 || h > 1.0) return 0.0;
 
-  vec3 wind = vec3(uTime * 0.03, 0.0, uTime * 0.012);
-  // Two samples at unrelated scales, so the tiling texture never visibly repeats
-  float base = mix(
-    texture(uNoise, (p + wind) * 0.034).r,
-    texture(uNoise, (p + wind) * 0.0213 + vec3(0.37, 0.11, 0.73)).r,
-    0.38);
-  // Averaging flattens the noise; stretch it back to the original contrast
-  base = (base - 0.46) * 1.37 + 0.46;
-  float shape = smoothstep(0.0, 0.06, h) * smoothstep(1.0, 0.75, h);
-  float coverage = 0.58;
-  float d = (base - (1.0 - coverage)) / coverage * shape - h * 0.06;
+  vec3 wind = vec3(uTime * 0.4, 0.0, uTime * 0.15);
+  vec3 q = p + wind + uOffset;
+  // Squashed a little vertically, so the heaps climb rather than sprawl
+  vec4 s = textureLod(uShape, q * vec3(0.012, 0.0095, 0.012), 0.0);
+  float wf = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
+  // Spread to roughly 0..1 (measured: the remap leaves it bunched in 0.6..0.9)
+  float base = clamp((remap(s.r, wf - 1.0, 1.0, 0.0, 1.0) - 0.6) / 0.3, 0.0, 1.0);
 
-  // A clear bubble that travels with the camera, stretched a little along the
-  // direction of travel. Its edge is wobbled by the noise so it reads as cloud.
-  vec3 rel = p - uCamPos;
-  float cr = length(vec3(rel.x, rel.y, rel.z * 0.6)) + (base - 0.5) * 1.6;
-  d -= smoothstep(2.6, 0.4, cr) * 0.9 * uOpen;
+  // A much larger pattern gathers the towers into clusters, with open valleys between
+  float big = textureLod(uShape, q * 0.0035 + vec3(0.41, 0.17, 0.63), 0.0).r;
+  float coverage = clamp(0.4 + (big - 0.62) * 1.6, 0.05, 0.8);
+  // ...and the floor of the layer is a near-unbroken sea of cloud
+  coverage = mix(coverage, 0.92, 1.0 - smoothstep(0.04, 0.2, h));
 
-  // A faint parting where the cursor points
-  d -= smoothstep(2.2, 0.3, length(p - uCursor)) * 0.22 * uCursorAmt;
+  // Flat bases; heaps that round off and taper as they climb
+  float shape = smoothstep(0.0, 0.03, h) * smoothstep(1.0, 0.3, h);
+  float d = remap(base * shape, 1.0 - coverage, 1.0, 0.0, 1.0);
+
+  // Keep the flight corridor clear, and open to the sky above; its walls are
+  // wobbled so they read as cloud
+  vec2 off = vec2(p.x - pathX(p.z), min(p.y - CAM_Y, 0.0) * 1.4);
+  float cr = length(off) + (base - 0.5) * 14.0;
+  d -= (1.0 - smoothstep(12.0, 30.0, cr)) * 1.2;
+
+  // A gentle thinning where the cursor points
+  d -= smoothstep(10.0, 2.0, length(p - uCursor)) * 0.25 * uCursorAmt;
 
   if (d <= 0.0) return 0.0;
+  if (!full) return d;
 
-  float detail = texture(uNoise, (p + wind * 1.8) * 0.13).g;
-  d -= (1.0 - detail) * 0.19 * (1.0 - d);
-  return clamp(d * 3.0, 0.0, 1.0);
+  // Two scales of erosion: lobes, and the small cauliflower bumps on them.
+  // Close up, a finer octave still keeps passing walls billowing at their scale.
+  vec3 qd = q + wind * 0.4;
+  vec3 dn = textureLod(uDetail, qd * 0.04, 0.0).rgb;
+  vec3 fn = textureLod(uDetail, qd * 0.13 + vec3(0.5, 0.2, 0.8), 0.0).rgb;
+  float df = (dn.r * 0.6 + dn.g * 0.4) * 0.62 + (fn.r * 0.6 + fn.g * 0.4) * 0.38;
+  float near = 1.0 - smoothstep(15.0, 45.0, t);
+  if (near > 0.0) {
+    vec3 xn = textureLod(uDetail, qd * 0.38 + vec3(0.3, 0.7, 0.1), 0.0).rgb;
+    df = mix(df, df * 0.55 + (xn.r * 0.6 + xn.g * 0.4) * 0.45, near);
+  }
+  // Inverted Worley makes rounded bumps; only the very bottom stays ragged
+  float dmod = mix(df, 1.0 - df, clamp(h * 12.0, 0.0, 1.0));
+  d = remap(d, dmod * (0.32 + 0.1 * near), 1.0, 0.0, 1.0);
+  return max(d, 0.0);
 }
+
+float viewDensity(float raw) { return min(raw * 14.0, 1.0); }
+float lightDensity(float raw) { return min(raw * 4.0, 1.0); }
 
 float hg(float c, float g) {
   float g2 = g * g;
-  return (1.0 - g2) / (4.0 * 3.14159 * pow(1.0 + g2 - 2.0 * g * c, 1.5));
+  return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
+}
+
+// A forward lobe for light through thin edges, a back lobe for sunlit faces
+float phase(float c, float k) {
+  return mix(hg(c, 0.65 * k), hg(c, -0.25 * k), 0.3) * 4.0 * PI;
 }
 
 void main() {
@@ -124,105 +264,103 @@ void main() {
   vec3 rd = normalize(uCamMat * vec3(uv, 1.3));
 
   vec3 sky = skyColor(rd);
-  vec3 L = normalize(mix(uSunDir, uMoonDir, uNight));
-  vec3 lightCol = mix(SUN * 3.0, MOON * 1.4, uNight);
-  float cosL = dot(rd, L);
-  float phase = mix(hg(cosL, 0.55), hg(cosL, -0.25), 0.35) * 4.0;
+  vec3 bg = mix(sky, vec3(0.97, 0.98, 1.0), cirrus(ro, rd));
+  // Rays that leave the layer below the horizon end in haze, as do those that
+  // skim the horizon
+  bg = mix(bg, HAZE, rd.y > 0.0 ? 1.0 - smoothstep(0.0, 0.12, rd.y) : 1.0);
 
+  vec3 L = uSunDir;
+  float cosL = dot(rd, L);
   vec3 col = vec3(0.0);
   float T = 1.0;
-  const float MAX_T = 55.0;
-  float t = 0.05 + 0.12 * hash13(vec3(gl_FragCoord.xy, 1.0));
 
-  for (int i = 0; i < 96; i++) {
-    if (t > MAX_T || T < 0.02) break;
+  // March from the eye to where the ray leaves the layer, or the haze swallows it
+  float t = 0.0;
+  float tEnd = min(rd.y > 0.0 ? (TOP - ro.y) / max(rd.y, 1e-4) : (BASE - ro.y) / min(rd.y, -1e-4), MAX_T);
+  float jitter = ign(gl_FragCoord.xy + 5.588238 * mod(uFrame, 64.0));
+  t += jitter * 0.6;
+  // Coarse steps through clear air; on touching cloud, back up and go fine
+  bool fine = false;
+  int empty = 0;
+  float tFine = 0.0; // never back up past ground already marched finely
+
+  for (int i = 0; i < 260; i++) {
+    if (t > tEnd || T < 0.01) break;
+    float dt = clamp(0.05 + t * 0.009, 0.2, 3.5);
     vec3 p = ro + rd * t;
-    if ((p.y > TOP && rd.y > 0.0) || (p.y < 0.0 && rd.y < 0.0)) break;
-
-    // Steps grow with distance: detail up close, reach far away
-    float dt = 0.09 + t * 0.034;
-    float d = density(p);
-    if (d > 0.002) {
-      float ld = density(p + L * 0.35) + density(p + L * 1.1) * 0.8;
-      float beer = exp(-ld * 1.5);
-      float powder = 1.0 - exp(-d * 6.0);
-      float hgt = clamp(p.y / TOP, 0.0, 1.0);
-      vec3 ambient = mix(
-        mix(vec3(0.46, 0.33, 0.42), vec3(0.82, 0.66, 0.74), hgt),
-        mix(vec3(0.035, 0.045, 0.10), vec3(0.11, 0.14, 0.27), hgt),
-        uNight);
-      vec3 light = lightCol * beer * mix(1.0, powder, 0.6) * phase + ambient;
-      light = mix(light, sky * 1.05, 1.0 - exp(-t * 0.035));
-
-      float a = 1.0 - exp(-d * dt * 3.2);
-      col += T * a * light;
-      T *= 1.0 - a;
-      t += dt;
-    } else {
-      t += dt * 1.6;
+    if (!fine) {
+      if (density(p, false, t) > 0.0) { fine = true; empty = 0; t = max(t - dt * 3.0, tFine); }
+      else t += dt * 3.0;
+      continue;
     }
+    float raw = density(p, true, t);
+    float d = viewDensity(raw);
+    tFine = t + dt;
+    if (d > 0.001) {
+      empty = 0;
+      // March toward the sun for the optical depth between it and this point
+      float od = 0.0;
+      float ls = 0.35;
+      vec3 lp = p + L * ls * jitter;
+      for (int j = 0; j < 6; j++) {
+        lp += L * ls;
+        // The first step sees the fine detail, so billows shade themselves
+        od += lightDensity(density(lp, j < 1, t)) * ls;
+        ls *= 1.85;
+      }
+
+      // Multiple scattering, approximated as dimmer, wider, more penetrating octaves
+      float sun = 0.0;
+      float a = 1.0, b = 1.0, c = 1.0;
+      for (int k = 0; k < 3; k++) {
+        sun += b * exp(-od * SIGMA * a) * phase(cosL, c);
+        a *= 0.4; b *= 0.55; c *= 0.5;
+      }
+      // Dark creases between sunlit billows ("powder")
+      sun *= mix(1.0, 1.0 - exp(-lightDensity(raw) * SIGMA * 3.0), 0.35);
+
+      // Sky light, shadowed by whatever cloud sits overhead
+      float hgt = clamp((p.y - BASE) / (TOP - BASE), 0.0, 1.0);
+      float up = lightDensity(density(p + vec3(0.0, 2.0, 0.0), false, t)) + lightDensity(density(p + vec3(0.0, 6.0, 0.0), false, t)) * 1.5;
+      vec3 ambient = mix(AMB_BOT, AMB_TOP, hgt) * mix(0.8, 1.0, exp(-up * 0.5));
+
+      vec3 light = 1.0 - exp(-(SUN * sun + ambient) * 1.1);
+      // Distance melts everything into the haze
+      light = mix(light, HAZE, 1.0 - exp(-t * HAZE_DENSITY));
+
+      float tr = exp(-d * SIGMA_VIEW * dt);
+      col += T * (1.0 - tr) * light;
+      T *= tr;
+    } else if (++empty > 5) {
+      fine = false;
+    }
+    t += dt;
   }
 
-  col += T * sky;
+  // Whatever the march didn't reach is haze too, if it was far enough
+  bg = mix(bg, HAZE, t >= MAX_T ? 1.0 - exp(-MAX_T * HAZE_DENSITY) : 0.0);
+  col += T * bg;
+  col = mix(vec3(0.86, 0.9, 0.96), col, uReveal);
 
-  col = 1.0 - exp(-col * 1.25);
-  col = pow(col, vec3(0.92, 0.96, 1.02));
-  col = mix(mix(vec3(1.0, 0.93, 0.86), vec3(0.10, 0.12, 0.22), uNight), col, uReveal);
+  vec2 qq = gl_FragCoord.xy / uRes;
+  col *= 0.92 + 0.08 * pow(16.0 * qq.x * qq.y * (1.0 - qq.x) * (1.0 - qq.y), 0.2);
 
-  vec2 q = gl_FragCoord.xy / uRes;
-  col *= 0.84 + 0.16 * pow(16.0 * q.x * q.y * (1.0 - q.x) * (1.0 - q.y), 0.18);
-
-  outColor = vec4(col, 1.0);
+  vec3 hist = texelFetch(uHistory, ivec2(gl_FragCoord.xy), 0).rgb;
+  outColor = vec4(mix(col, hist, uBlend), 1.0);
 }
 `
 
-// Tileable value-noise fBm baked into a 3D texture.
-// R: billowy low-frequency shape, G: higher-frequency detail.
-function bakeNoise(size) {
-  let seed = 1337
-  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
-  const lattices = [4, 8, 16, 32].map((n) => {
-    const a = new Float32Array(n * n * n)
-    for (let i = 0; i < a.length; i++) a[i] = rand()
-    return { n, a }
-  })
-  const smooth = (x) => x * x * (3 - 2 * x)
-  const lerp = (p, q, t) => p + (q - p) * t
-  const sample = ({ n, a }, x, y, z) => {
-    const fx = x * n, fy = y * n, fz = z * n
-    const ix = Math.floor(fx), iy = Math.floor(fy), iz = Math.floor(fz)
-    const tx = smooth(fx - ix), ty = smooth(fy - iy), tz = smooth(fz - iz)
-    const at = (i, j, k) => a[((i % n) * n + (j % n)) * n + (k % n)]
-    const x0 = ix % n, y0 = iy % n, z0 = iz % n
-    const x1 = x0 + 1, y1 = y0 + 1, z1 = z0 + 1
-    return lerp(
-      lerp(lerp(at(x0, y0, z0), at(x1, y0, z0), tx), lerp(at(x0, y1, z0), at(x1, y1, z0), tx), ty),
-      lerp(lerp(at(x0, y0, z1), at(x1, y0, z1), tx), lerp(at(x0, y1, z1), at(x1, y1, z1), tx), ty),
-      tz
-    )
-  }
-  const data = new Uint8Array(size * size * size * 4)
-  let o = 0
-  for (let z = 0; z < size; z++) {
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        const u = x / size, v = y / size, w = z / size
-        const n0 = sample(lattices[0], u, v, w)
-        const n1 = sample(lattices[1], u, v, w)
-        const n2 = sample(lattices[2], u, v, w)
-        const n3 = sample(lattices[3], u, v, w)
-        const billow = 1 - Math.abs(n0 * 2 - 1) * 0.35
-        const shape = (n0 * 0.55 + n1 * 0.28 + n2 * 0.17) * billow
-        const detail = n2 * 0.6 + n3 * 0.4
-        data[o++] = Math.min(255, Math.max(0, shape * 255))
-        data[o++] = Math.min(255, Math.max(0, detail * 255))
-        data[o++] = 0
-        data[o++] = 255
-      }
-    }
-  }
-  return data
+// Copies the accumulated frame to the screen, dithered against banding
+const BLIT = `#version 300 es
+precision highp float;
+uniform sampler2D uSrc;
+out vec4 o;
+void main() {
+  vec3 c = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0).rgb;
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  o = vec4(c + (n - 0.5) / 255.0, 1.0);
 }
+`
 
 function compile(gl, type, src) {
   const s = gl.createShader(type)
@@ -235,22 +373,70 @@ function compile(gl, type, src) {
   return s
 }
 
-// Camera basis for a yaw/pitch; looks toward -z at yaw 0
-function cameraBasis(yaw, pitch) {
+function program(gl, fsSrc) {
+  const vs = compile(gl, gl.VERTEX_SHADER, VERT)
+  const fs = compile(gl, gl.FRAGMENT_SHADER, fsSrc)
+  if (!vs || !fs) return null
+  const p = gl.createProgram()
+  gl.attachShader(p, vs)
+  gl.attachShader(p, fs)
+  gl.linkProgram(p)
+  gl.deleteShader(vs)
+  gl.deleteShader(fs)
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    console.warn(gl.getProgramInfoLog(p))
+    return null
+  }
+  return p
+}
+
+// Bake a tileable noise volume on the GPU, one slice at a time
+function bakeVolume(gl, bake, size, mode) {
+  const tex = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_3D, tex)
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, size, size, size)
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.REPEAT)
+
+  const fbo = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+  gl.useProgram(bake)
+  gl.uniform1f(gl.getUniformLocation(bake, 'uSize'), size)
+  gl.uniform1i(gl.getUniformLocation(bake, 'uMode'), mode)
+  const uZ = gl.getUniformLocation(bake, 'uZ')
+  gl.viewport(0, 0, size, size)
+  for (let z = 0; z < size; z++) {
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, z)
+    gl.uniform1f(uZ, (z + 0.5) / size)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.deleteFramebuffer(fbo)
+  return tex
+}
+
+// Camera basis for a yaw/pitch/roll; looks toward -z at yaw 0
+function cameraBasis(yaw, pitch, roll = 0) {
   const cy = Math.cos(yaw), sy = Math.sin(yaw)
   const cp = Math.cos(pitch), sp = Math.sin(pitch)
   const f = [sy * cp, sp, -cy * cp]
-  const r = [cy, 0, sy]
-  const u = [
-    r[1] * f[2] - r[2] * f[1],
-    r[2] * f[0] - r[0] * f[2],
-    r[0] * f[1] - r[1] * f[0],
+  const r0 = [cy, 0, sy]
+  const u0 = [
+    r0[1] * f[2] - r0[2] * f[1],
+    r0[2] * f[0] - r0[0] * f[2],
+    r0[0] * f[1] - r0[1] * f[0],
   ]
+  const cr = Math.cos(roll), sr = Math.sin(roll)
+  const r = r0.map((v, i) => v * cr + u0[i] * sr)
+  const u = u0.map((v, i) => v * cr - r0[i] * sr)
   return { f, r, u, mat: new Float32Array([...r, ...u, ...f]) }
 }
 
+// Heading along the flight path at z: travelling toward -z, sideways by the slope
+const headingAt = (z) => Math.atan(-pathSlope(z))
+
 const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l) }
-const easeInOut = (x) => { const c = Math.min(Math.max(x, 0), 1); return c * c * (3 - 2 * c) }
 const easeOut = (x) => 1 - Math.pow(1 - Math.min(Math.max(x, 0), 1), 3)
 
 export default function Cloudscape({ className }) {
@@ -261,38 +447,61 @@ export default function Cloudscape({ className }) {
     const gl = canvas && canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
     if (!gl) return
 
-    const vs = compile(gl, gl.VERTEX_SHADER, VERT)
-    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG)
-    if (!vs || !fs) return
-    const prog = gl.createProgram()
-    gl.attachShader(prog, vs)
-    gl.attachShader(prog, fs)
-    gl.linkProgram(prog)
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return
-    gl.useProgram(prog)
+    const prog = program(gl, FRAG)
+    const bake = program(gl, BAKE)
+    const blit = program(gl, BLIT)
+    if (!prog || !bake || !blit) return
 
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    const loc = gl.getAttribLocation(prog, 'a')
-    gl.enableVertexAttribArray(loc)
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+    gl.enableVertexAttribArray(0)
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
-    const tex = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_3D, tex)
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, bakeNoise(NOISE_SIZE))
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.REPEAT)
+    const shapeTex = bakeVolume(gl, bake, SHAPE_SIZE, 0)
+    const detailTex = bakeVolume(gl, bake, DETAIL_SIZE, 1)
+    gl.deleteProgram(bake)
 
+    gl.useProgram(prog)
     const U = (n) => gl.getUniformLocation(prog, n)
     const u = {
-      res: U('uRes'), time: U('uTime'), camPos: U('uCamPos'), camMat: U('uCamMat'),
-      sun: U('uSunDir'), moon: U('uMoonDir'), night: U('uNight'),
-      cursor: U('uCursor'), cursorAmt: U('uCursorAmt'), open: U('uOpen'), reveal: U('uReveal'),
+      res: U('uRes'), time: U('uTime'), frame: U('uFrame'), camPos: U('uCamPos'), camMat: U('uCamMat'),
+      cursor: U('uCursor'), cursorAmt: U('uCursorAmt'), reveal: U('uReveal'),
+      blend: U('uBlend'),
     }
-    gl.uniform1i(U('uNoise'), 0)
-    gl.uniform3f(u.moon, ...norm([0.26, 0.24, -1.0]))
+    gl.uniform1i(U('uShape'), 0)
+    gl.uniform1i(U('uDetail'), 1)
+    gl.uniform1i(U('uHistory'), 2)
+    gl.uniform3f(U('uSunDir'), ...norm(SUN_DIR))
+    gl.uniform3f(U('uOffset'), ...NOISE_OFFSET)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_3D, shapeTex)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_3D, detailTex)
+    gl.useProgram(blit)
+    gl.uniform1i(gl.getUniformLocation(blit, 'uSrc'), 3)
+
+    // Two frames, ping-ponged: each draw blends into one while reading the other
+    const half = !!gl.getExtension('EXT_color_buffer_float')
+    const targets = [0, 1].map(() => ({ tex: gl.createTexture(), fbo: gl.createFramebuffer() }))
+    let cur = 0
+    let history = false
+    const sizeTargets = (w, h) => {
+      for (const tg of targets) {
+        gl.bindTexture(gl.TEXTURE_2D, tg.tex)
+        gl.texImage2D(gl.TEXTURE_2D, 0, half ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, tg.fbo)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tg.tex, 0)
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      history = false
+    }
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -309,16 +518,14 @@ export default function Cloudscape({ className }) {
       canvas.width = Math.max(1, Math.round(r.width * s))
       canvas.height = Math.max(1, Math.round(r.height * s))
       gl.viewport(0, 0, canvas.width, canvas.height)
-      // Sun left of centre on wide screens, centred on narrow ones
-      const aspect = r.width / Math.max(1, r.height)
-      gl.uniform3f(u.sun, ...norm([-0.1 * Math.min(1, Math.max(0, aspect - 0.6)), 0.11, -1.0]))
+      sizeTargets(canvas.width, canvas.height)
     }
     resize()
     // Resizing clears the canvas, so always draw straight after
     let needsResize = false
     const ro = new ResizeObserver(() => {
       resize()
-      draw(performance.now(), false)
+      settle()
     })
     ro.observe(canvas)
 
@@ -333,12 +540,7 @@ export default function Cloudscape({ className }) {
     window.addEventListener('pointermove', onMove, { passive: true })
     document.documentElement.addEventListener('pointerleave', onLeave)
 
-    // Night follows the page theme and eases between the two
-    const isNight = () => document.documentElement.dataset.theme === 'night'
-    let night = isNight() ? 1 : 0
-    let nightTarget = night
-
-    const INTRO = reduceMotion ? 0 : 5
+    const INTRO = !reduceMotion
     const start = performance.now()
     let raf = 0
     let running = false
@@ -346,6 +548,7 @@ export default function Cloudscape({ className }) {
     let last = start
     let frameAvg = 16
     let slow = 0
+    let frame = 0
 
     const draw = (now, advance = true) => {
       if (needsResize) { needsResize = false; resize() }
@@ -359,27 +562,45 @@ export default function Cloudscape({ className }) {
       ptr.x += (ptr.tx - ptr.x) * k
       ptr.y += (ptr.ty - ptr.y) * k
       ptr.amt += (ptr.tamt - ptr.amt) * k
-      night = reduceMotion ? nightTarget : night + (nightTarget - night) * (1 - Math.exp(-dt * 1.1))
 
-      const open = INTRO ? 0.15 + 0.85 * easeInOut(t / INTRO) : 1
-      const cam = cameraBasis(ptr.x * 0.03, 0.05 + ptr.y * 0.015)
-      const camPos = [0, CAM_HEIGHT, reduceMotion ? 0 : -t * DRIFT_SPEED]
+      // Fly the path, looking a little ahead along it and banking into its turns
+      const z = reduceMotion ? 0 : -t * FLY_SPEED
+      const yaw = headingAt(z - 10)
+      const roll = Math.max(-0.14, Math.min(0.14, (yaw - headingAt(z - 30)) * 1.6))
+      const cam = cameraBasis(yaw + ptr.x * 0.03, -0.03 + ptr.y * 0.015, roll)
+      const camPos = [pathX(z), CAM_HEIGHT + (reduceMotion ? 0 : 1.5 * Math.sin(t * 0.13)), z]
 
       // Cursor in the world: a point a few units out along its ray
       const aspect = canvas.width / canvas.height
       const dir = norm([0, 1, 2].map((i) => cam.r[i] * ptr.tx * 0.5 * aspect + cam.u[i] * ptr.ty * 0.5 + cam.f[i] * 1.3))
-      const cursor = camPos.map((c, i) => c + dir[i] * 7)
+      const cursor = camPos.map((c, i) => c + dir[i] * 25)
 
+      const dst = targets[cur]
+      const src = targets[1 - cur]
+      gl.useProgram(prog)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo)
+      gl.activeTexture(gl.TEXTURE2)
+      gl.bindTexture(gl.TEXTURE_2D, src.tex)
       gl.uniform2f(u.res, canvas.width, canvas.height)
       gl.uniform1f(u.time, t + 20)
+      gl.uniform1f(u.frame, frame++)
       gl.uniform3f(u.camPos, ...camPos)
       gl.uniformMatrix3fv(u.camMat, false, cam.mat)
       gl.uniform3f(u.cursor, ...cursor)
-      gl.uniform1f(u.cursorAmt, ptr.amt * open)
-      gl.uniform1f(u.night, night * night * (3 - 2 * night))
-      gl.uniform1f(u.open, open)
+      gl.uniform1f(u.cursorAmt, ptr.amt)
       gl.uniform1f(u.reveal, INTRO ? easeOut(t / 1.2) : 1)
+      // Keep about 60ms of history, so slow frames don't smear as the camera moves
+      const keep = !history ? 0 : advance ? Math.min(0.82, Math.exp(-Math.max(frameMs, 1) / 60)) : 0.85
+      gl.uniform1f(u.blend, keep)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      history = true
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.useProgram(blit)
+      gl.activeTexture(gl.TEXTURE3)
+      gl.bindTexture(gl.TEXTURE_2D, dst.tex)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      cur = 1 - cur
 
       // Adaptive quality: step resolution down if frames are consistently slow
       if (advance && !background && t > 1.5) {
@@ -387,6 +608,13 @@ export default function Cloudscape({ className }) {
         slow = frameAvg > 26 ? slow + 1 : 0
         if (slow > 30 && scale > 0.35) { scale = Math.max(0.35, scale * 0.85); slow = 0; needsResize = true }
       }
+    }
+
+    // A still frame: accumulate a few jittered passes so it is as clean as a moving one
+    const settle = () => {
+      const now = performance.now()
+      const n = running ? 1 : 10
+      for (let i = 0; i < n; i++) draw(now, false)
     }
 
     let skip = false
@@ -403,33 +631,32 @@ export default function Cloudscape({ className }) {
     }
     const stopLoop = () => { running = false; cancelAnimationFrame(raf) }
 
-    const mo = new MutationObserver(() => {
-      nightTarget = isNight() ? 1 : 0
-      if (reduceMotion) draw(performance.now())
-    })
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 
     // Once the hero scrolls away, drop to background quality
     const io = new IntersectionObserver(([entry]) => {
       background = !entry.isIntersecting
       needsResize = true
-      if (reduceMotion) draw(performance.now(), false)
+      if (reduceMotion) settle()
     })
     const sentinel = document.getElementById('sky-sentinel')
     if (sentinel) io.observe(sentinel)
 
-    if (reduceMotion) draw(performance.now())
+    if (reduceMotion) settle()
     else startLoop()
 
     return () => {
       stopLoop()
       io.disconnect()
       ro.disconnect()
-      mo.disconnect()
       window.removeEventListener('pointermove', onMove)
       document.documentElement.removeEventListener('pointerleave', onLeave)
-      gl.deleteTexture(tex)
+      gl.deleteTexture(shapeTex)
+      gl.deleteTexture(detailTex)
+      for (const tg of targets) { gl.deleteTexture(tg.tex); gl.deleteFramebuffer(tg.fbo) }
+      gl.deleteBuffer(buf)
+      gl.deleteVertexArray(vao)
       gl.deleteProgram(prog)
+      gl.deleteProgram(blit)
     }
   }, [])
 
