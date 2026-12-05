@@ -26,6 +26,10 @@ const CIRRUS_HEIGHT = 160.0
 const FLY_SPEED = 3.0 // world units per second
 const NOISE_OFFSET = [0, 0, 0]
 const SUN_DIR = [-0.7, 0.55, 0.3] // high, to the left and a little behind: lit faces, shadowed flanks
+// At night the moon hangs low ahead and to the right, so the clouds are lit
+// from behind and their edges catch the light (and it is in view)
+const MOON_DIR = [0.34, 0.2, -1.0]
+const NIGHT_EASE = 1.1 // seconds to fade between day and night
 
 // The flight path wanders sideways as it goes; the shader keeps a corridor
 // along it clear. Same formula in both places.
@@ -125,7 +129,9 @@ uniform float uTime;
 uniform float uFrame;
 uniform vec3 uCamPos;
 uniform mat3 uCamMat;
-uniform vec3 uSunDir;
+uniform vec3 uSunDir;      // the sun by day, the moon by night
+uniform vec3 uMoonDir;
+uniform float uNight;      // 0 day, 1 night
 uniform float uReveal;     // brief fade-in from a pale haze
 uniform float uBlend;      // how much of the last frame to keep
 uniform sampler3D uShape;
@@ -143,10 +149,8 @@ const vec4 PATH = vec4(${PATH.map((v) => v.toFixed(4)).join(', ')});
 const float SIGMA = 2.0;      // extinction at full density, per world unit, for light
 const float SIGMA_VIEW = 7.0; // and along the view ray: denser, so silhouettes are crisp
 const float PI = 3.14159265;
-const vec3 SUN = vec3(1.0, 0.98, 0.94) * 3.6;
-const vec3 AMB_TOP = vec3(0.95, 1.05, 1.32);
-const vec3 AMB_BOT = vec3(0.52, 0.60, 0.82);
-const vec3 HAZE = vec3(0.80, 0.86, 0.94);
+// Lights and haze, by day and by night (blended in main by uNight)
+vec3 SUN, AMB_TOP, AMB_BOT, HAZE;
 const float HAZE_DENSITY = 0.0045;
 const float MAX_T = 650.0;
 
@@ -166,10 +170,30 @@ float pathX(float z) {
 // Display-space sky: deep blue overhead, paling into haze at the horizon
 vec3 skyColor(vec3 rd) {
   float h = max(rd.y, 0.0);
-  vec3 col = mix(HAZE, vec3(0.37, 0.54, 0.80), pow(smoothstep(0.0, 0.9, h), 0.55));
+  vec3 zenith = mix(vec3(0.37, 0.54, 0.80), vec3(0.025, 0.04, 0.10), uNight);
+  vec3 col = mix(HAZE, zenith, pow(smoothstep(0.0, 0.9, h), 0.55));
   float s = max(dot(rd, uSunDir), 0.0);
-  col += vec3(0.12, 0.11, 0.08) * pow(s, 6.0) + vec3(0.25) * pow(s, 300.0);
+  col += (vec3(0.12, 0.11, 0.08) * pow(s, 6.0) + vec3(0.25) * pow(s, 300.0)) * (1.0 - uNight);
+  if (uNight > 0.0) {
+    // Stars: one at a random spot in some cells of a grid on the sky, twinkling
+    vec3 q = rd * 260.0;
+    vec3 id = floor(q);
+    vec3 r = fract(sin(vec3(dot(id, vec3(127.1, 311.7, 74.7)), dot(id, vec3(269.5, 183.3, 246.1)), dot(id, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+    float star = step(0.93, r.x) * smoothstep(0.16, 0.0, length(fract(q) - 0.2 - r * 0.6));
+    star *= (0.35 + 0.65 * r.y) * (0.75 + 0.25 * sin(uTime * (1.0 + 3.0 * r.z) + r.y * 40.0));
+    col += vec3(0.85, 0.9, 1.0) * star * 1.4 * smoothstep(0.04, 0.3, h);
+    // The moon (its halo is added over the haze, in moonGlow)
+    float m = max(dot(rd, uMoonDir), 0.0);
+    col = mix(col, vec3(0.97, 0.96, 0.9), smoothstep(0.99982, 0.99988, m));
+    col = mix(mix(HAZE, zenith, pow(smoothstep(0.0, 0.9, h), 0.55)), col, uNight);
+  }
   return col;
+}
+
+// The soft light round the moon, over sky and haze alike
+vec3 moonGlow(vec3 rd) {
+  float m = max(dot(rd, uMoonDir), 0.0);
+  return (vec3(0.16, 0.2, 0.32) * pow(m, 40.0) + vec3(0.08, 0.1, 0.18) * pow(m, 6.0)) * uNight;
 }
 
 // High, thin cloud on a flat layer: broad faint veils and fibres combed by the wind
@@ -248,19 +272,26 @@ float hg(float c, float g) {
 
 // A forward lobe for light through thin edges, a back lobe for sunlit faces
 float phase(float c, float k) {
-  return mix(hg(c, 0.65 * k), hg(c, -0.25 * k), 0.3) * 4.0 * PI;
+  // (by moonlight, softer silver linings)
+  return mix(hg(c, 0.65 * k), hg(c, -0.25 * k), mix(0.3, 0.5, uNight)) * 4.0 * PI;
 }
 
 void main() {
+  SUN = mix(vec3(1.0, 0.98, 0.94) * 3.6, vec3(0.62, 0.72, 0.98) * 1.0, uNight);
+  AMB_TOP = mix(vec3(0.95, 1.05, 1.32), vec3(0.085, 0.11, 0.21), uNight);
+  AMB_BOT = mix(vec3(0.52, 0.60, 0.82), vec3(0.035, 0.045, 0.1), uNight);
+  HAZE = mix(vec3(0.80, 0.86, 0.94), vec3(0.06, 0.08, 0.16), uNight);
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
   vec3 ro = uCamPos;
   vec3 rd = normalize(uCamMat * vec3(uv, 1.3));
 
   vec3 sky = skyColor(rd);
-  vec3 bg = mix(sky, vec3(0.97, 0.98, 1.0), cirrus(ro, rd));
+  vec3 bg = mix(sky, mix(vec3(0.97, 0.98, 1.0), vec3(0.2, 0.24, 0.36), uNight), cirrus(ro, rd));
   // Rays that leave the layer below the horizon end in haze, as do those that
   // skim the horizon
-  bg = mix(bg, HAZE, rd.y > 0.0 ? 1.0 - smoothstep(0.0, 0.12, rd.y) : 1.0);
+  // The haze along this ray, lit round the moon at night
+  vec3 hz = HAZE + moonGlow(rd);
+  bg = mix(bg + moonGlow(rd), hz, rd.y > 0.0 ? 1.0 - smoothstep(0.0, 0.12, rd.y) : 1.0);
 
   vec3 L = uSunDir;
   float cosL = dot(rd, L);
@@ -319,7 +350,7 @@ void main() {
 
       vec3 light = 1.0 - exp(-(SUN * sun + ambient) * 1.1);
       // Distance melts everything into the haze
-      light = mix(light, HAZE, 1.0 - exp(-t * HAZE_DENSITY));
+      light = mix(light, hz, 1.0 - exp(-t * HAZE_DENSITY));
 
       float tr = exp(-d * SIGMA_VIEW * dt);
       col += T * (1.0 - tr) * light;
@@ -331,9 +362,9 @@ void main() {
   }
 
   // Whatever the march didn't reach is haze too, if it was far enough
-  bg = mix(bg, HAZE, t >= MAX_T ? 1.0 - exp(-MAX_T * HAZE_DENSITY) : 0.0);
+  bg = mix(bg, hz, t >= MAX_T ? 1.0 - exp(-MAX_T * HAZE_DENSITY) : 0.0);
   col += T * bg;
-  col = mix(vec3(0.86, 0.9, 0.96), col, uReveal);
+  col = mix(mix(vec3(0.86, 0.9, 0.96), HAZE, uNight), col, uReveal);
 
   vec2 qq = gl_FragCoord.xy / uRes;
   col *= 0.92 + 0.08 * pow(16.0 * qq.x * qq.y * (1.0 - qq.x) * (1.0 - qq.y), 0.2);
@@ -462,12 +493,14 @@ export default function Cloudscape({ className }) {
     const u = {
       res: U('uRes'), time: U('uTime'), frame: U('uFrame'), camPos: U('uCamPos'), camMat: U('uCamMat'),
       reveal: U('uReveal'),
-      blend: U('uBlend'),
+      blend: U('uBlend'), sunDir: U('uSunDir'), night: U('uNight'),
     }
     gl.uniform1i(U('uShape'), 0)
     gl.uniform1i(U('uDetail'), 1)
     gl.uniform1i(U('uHistory'), 2)
-    gl.uniform3f(U('uSunDir'), ...norm(SUN_DIR))
+    gl.uniform3f(U('uMoonDir'), ...norm(MOON_DIR))
+    const sunDir = norm(SUN_DIR)
+    const moonDir = norm(MOON_DIR)
     gl.uniform3f(U('uOffset'), ...NOISE_OFFSET)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_3D, shapeTex)
@@ -522,6 +555,16 @@ export default function Cloudscape({ className }) {
     })
     ro.observe(canvas)
 
+    // Day or night follows the page's theme, fading from one to the other
+    const isNight = () => document.documentElement.dataset.theme === 'night'
+    let night = isNight() ? 1 : 0
+    let nightTarget = night
+    const themeWatch = new MutationObserver(() => {
+      nightTarget = isNight() ? 1 : 0
+      if (reduceMotion) { night = nightTarget; settle() }
+    })
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+
     const INTRO = !reduceMotion
     const start = performance.now()
     let raf = 0
@@ -557,6 +600,13 @@ export default function Cloudscape({ className }) {
       gl.uniform3f(u.camPos, ...camPos)
       gl.uniformMatrix3fv(u.camMat, false, cam.mat)
       gl.uniform1f(u.reveal, INTRO ? easeOut(t / 1.2) : 1)
+      if (advance && night !== nightTarget) {
+        const step = Math.min(frameMs, 100) / 1000 / NIGHT_EASE
+        night = nightTarget > night ? Math.min(nightTarget, night + step) : Math.max(nightTarget, night - step)
+      }
+      const n = night * night * (3 - 2 * night)
+      gl.uniform1f(u.night, n)
+      gl.uniform3f(u.sunDir, ...norm(sunDir.map((v, i) => v + (moonDir[i] - v) * n)))
       // Keep about 60ms of history, so slow frames don't smear as the camera moves
       const keep = !history ? 0 : advance ? Math.min(0.82, Math.exp(-Math.max(frameMs, 1) / 60)) : 0.85
       gl.uniform1f(u.blend, keep)
@@ -616,6 +666,7 @@ export default function Cloudscape({ className }) {
       stopLoop()
       io.disconnect()
       ro.disconnect()
+      themeWatch.disconnect()
       gl.deleteTexture(shapeTex)
       gl.deleteTexture(detailTex)
       for (const tg of targets) { gl.deleteTexture(tg.tex); gl.deleteFramebuffer(tg.fbo) }
