@@ -176,7 +176,7 @@ export default function Home() {
     <Layout home>
       <Head>
         <title>{siteTitle}</title>
-        <meta name="description" content="Orchestrator of robots. Things I've built: Labhairt, a recipe book, Psycle Counter, a wedding website and some little games." />
+        <meta name="description" content="Orchestrator of robot minds. Things I've built: Labhairt, a recipe book, Psycle Counter, a wedding website and some little games." />
       </Head>
 
       <Cloudscape className={styles.sky} />
@@ -184,8 +184,7 @@ export default function Home() {
       <section className={styles.hero}>
         <div className={styles.heroInner}>
           <h1 className={styles.headline}>
-            Orchestrator of robots.<br />
-            <em>I build things on weekends.</em>
+            Orchestrator of robot minds.
           </h1>
           <a href="#work" className={styles.scrollCue}>
             See the work
