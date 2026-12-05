@@ -38,7 +38,7 @@ const KEYS = ['yaw', 'pitch', 'dist', 'hfov', 'vmin', 'vmax', 'reveal']
 const VIG = { rx: 1.45, rz: 1.1, soft: 0.36 }
 
 const SKY = { zenith: '#86acd6', glow: '#f1dcc0', haze: '#dfdcd2' }
-const FOG_DENSITY = 0.025
+const FOG_DENSITY = 0.0135
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const easeIn = (t) => t * t * t
@@ -250,7 +250,7 @@ export function createChateau(canvas, { onReady } = {}) {
 
   function setReveal(r) {
     // the vignette's edge runs out past the horizon; the sky fills in behind
-    const k = 1 + 200 * Math.pow(r, 3)
+    const k = 1 + 600 * Math.pow(r, 3) // fully open, past the furthest land
     fade.uRadius.value.set(VIG.rx * k, VIG.rz * k)
     fade.uEdge.value = 1 - THREE.MathUtils.smoothstep(r, 0, 0.45)
     sky.material.uniforms.uAlpha.value = THREE.MathUtils.smoothstep(r, 0.35, 0.95)
