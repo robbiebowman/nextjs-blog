@@ -37,8 +37,10 @@ const KEYS = ['yaw', 'pitch', 'dist', 'hfov', 'vmin', 'vmax', 'reveal']
 // The vignette: an ellipse round the estate (units), soft at its edge
 const VIG = { rx: 1.45, rz: 1.1, soft: 0.36 }
 
-const SKY = { zenith: '#86acd6', glow: '#f1dcc0', haze: '#dfdcd2' }
-const FOG_DENSITY = 0.0135
+// A clear Languedoc summer sky: deep blue overhead, pale at the horizon, and a
+// blue-grey haze a shade darker than it, so far ridges stand out as silhouettes
+const SKY = { zenith: '#6c9ddb', glow: '#d9e4ee', haze: '#cbd8e4', fog: '#b8c8d7' }
+const FOG_DENSITY = 0.0085
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const easeIn = (t) => t * t * t
@@ -106,8 +108,8 @@ function withFade(material, uniforms) {
           // aerial perspective: past the estate everything, buildings and trees as
           // much as the land, pales steadily into the haze (the fog alone leaves
           // the middle distance too crisp)
-          float air = (1.0 - exp(-max(0.0, vFogDepth - 4.0) / 55.0)) * (1.0 - uEdge);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, air * 0.85);
+          float air = (1.0 - exp(-max(0.0, vFogDepth - 4.0) / 90.0)) * (1.0 - uEdge);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, air * 0.6);
         #endif
         gl_FragColor = vec4(gl_FragColor.rgb * fade, fade);`
       )
@@ -135,8 +137,8 @@ function skyMaterial(sunDir) {
       void main() {
         float h = vDir.y;
         // haze at the horizon, a warm band above it, deepening to blue overhead
-        vec3 c = mix(uHaze, uGlow, smoothstep(-0.02, 0.05, h));
-        c = mix(c, uZenith, smoothstep(0.03, 0.32, h));
+        vec3 c = mix(uHaze, uGlow, smoothstep(-0.01, 0.025, h));
+        c = mix(c, uZenith, smoothstep(0.02, 0.4, pow(max(h, 0.0), 0.8)));
         float s = max(0.0, dot(normalize(vDir), normalize(uSun)));
         c += vec3(1.0, 0.82, 0.6) * pow(s, 24.0) * 0.25 + vec3(1.0, 0.9, 0.75) * pow(s, 4.0) * 0.08;
         gl_FragColor = vec4(c, 1.0);
@@ -147,6 +149,33 @@ function skyMaterial(sunDir) {
     depthWrite: false,
     depthTest: false,
   })
+}
+
+// Where the wind turbines stand (Blender metres: x east, y north)
+const TURBINES = [[-260, 8200], [120, 8400], [480, 8150], [820, 8450], [1160, 8250], [-5200, 9800], [-4700, 10100], [-4300, 9750], [6400, 11800], [6900, 12100]]
+
+// A wind turbine in metres: tower, nacelle and a three-bladed rotor facing south
+function makeTurbine(mat) {
+  const g = new THREE.Group()
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.6, 90, 8), mat)
+  tower.position.y = 45
+  g.add(tower)
+  const nacelle = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.4, 9), mat)
+  nacelle.position.set(0, 91, -1.5)
+  g.add(nacelle)
+  const rotor = new THREE.Group()
+  rotor.position.set(0, 91, 3.4)
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(1.8, 8, 6), mat)
+  rotor.add(hub)
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(2.4, 44, 0.6), mat)
+    blade.geometry.translate(0, 22, 0)
+    blade.rotation.z = (i / 3) * Math.PI * 2
+    rotor.add(blade)
+  }
+  g.add(rotor)
+  g.userData.rotor = rotor
+  return g
 }
 
 function makeBird(uniforms) {
@@ -184,15 +213,15 @@ export function createChateau(canvas, { onReady } = {}) {
     uEdge: { value: 1 },
   }
   const scene = new THREE.Scene()
-  scene.fog = new THREE.FogExp2(new THREE.Color(SKY.haze), FOG_DENSITY)
-  const camera = new THREE.PerspectiveCamera(30, ASPECT, 0.01, 400)
+  scene.fog = new THREE.FogExp2(new THREE.Color(SKY.fog), FOG_DENSITY)
+  const camera = new THREE.PerspectiveCamera(30, ASPECT, 0.02, 900)
   scene.add(new THREE.HemisphereLight(0xfff4e6, 0xc9cfc0, 1.7))
   const sunDir = new THREE.Vector3(-0.56, 0.485, 0.67).normalize()
   const sunLight = new THREE.DirectionalLight(0xffe0b8, 1.2)
   sunLight.position.copy(sunDir)
   scene.add(sunLight)
 
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), skyMaterial(sunDir))
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 32, 16), skyMaterial(sunDir))
   sky.renderOrder = -1
   sky.frustumCulled = false
   scene.add(sky)
@@ -201,6 +230,7 @@ export function createChateau(canvas, { onReady } = {}) {
   const solid = [] // meshes to test for the château under the pointer
   const birds = []
   const clouds = []
+  const turbines = []
   let living = 0 // how visible birds and clouds are, 0..1
 
   // Camera state, eased between views
@@ -233,15 +263,32 @@ export function createChateau(canvas, { onReady } = {}) {
       birds.push(b)
     }
     // Fair-weather clouds over the hills
-    const cmat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffe9d2, emissiveIntensity: 0.5 })
+    const cmat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xf4f7fb, emissiveIntensity: 0.55 })
     let seed = 7
     const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 5; i++) {
       const c = makeCloud(rng, cmat)
-      c.userData = { x: -30 + i * 6 + rng() * 3, y: 4.5 + rng() * 3, z: -22 - rng() * 40, speed: 0.04 + rng() * 0.05 }
-      c.scale.setScalar(1.6 + rng() * 1.6)
+      c.userData = { x: -40 + i * 17 + rng() * 6, y: 9 + rng() * 4, z: -45 - rng() * 50, speed: 0.03 + rng() * 0.03 }
+      c.scale.set(1.8 + rng() * 1.2, 1.1 + rng() * 0.4, 1.5 + rng() * 0.8)
       scene.add(c)
       clouds.push(c)
+    }
+    // A wind farm out on the plain, as from the terrace, set on the ground below
+    const ground = []
+    m.traverse((o) => { if (o.isMesh && (o.name === 'BakeFar' || o.name === 'BakeTerrain')) ground.push(o) })
+    const tmat = withFade(new THREE.MeshBasicMaterial({ color: 0xf6f7f8 }), fade)
+    const down = new THREE.Raycaster()
+    for (const [bx, by] of TURBINES) {
+      down.set(new THREE.Vector3(bx * S, 50, -by * S), new THREE.Vector3(0, -1, 0))
+      const hit = down.intersectObjects(ground, false)[0]
+      if (!hit) continue
+      const t = makeTurbine(tmat)
+      t.position.copy(hit.point)
+      t.scale.setScalar(S)
+      t.userData.spin = 0.9 + ((bx * 7 + by * 13) % 5) * 0.08
+      t.userData.rotor.rotation.z = (bx + by) % 6.28
+      scene.add(t)
+      turbines.push(t)
     }
     setLiving(0)
     ready = true
@@ -332,9 +379,10 @@ export function createChateau(canvas, { onReady } = {}) {
         p.setY(4, flap)
         p.needsUpdate = true
       }
+      for (const t of turbines) t.userData.rotor.rotation.z = t.userData.spin * s + t.position.x * 40
       for (const c of clouds) {
         const u = c.userData
-        const x = ((u.x + s * u.speed + 40) % 80) - 40
+        const x = ((u.x + s * u.speed + 50) % 100) - 50
         c.position.set(x, u.y, u.z)
       }
     }
