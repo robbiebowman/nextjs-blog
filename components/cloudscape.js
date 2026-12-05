@@ -9,8 +9,6 @@ import { useEffect, useRef } from 'react'
  * flies forward through the middle of the layer along a gently winding path,
  * yawing and banking into its turns; a corridor along that path is kept clear,
  * so towers slide past on either side without the camera ever flying into one.
- * The cursor nudges the view very slightly and is projected into the world
- * (uCursor) for world-space effects.
  *
  * The noise is the Perlin-Worley kind used for film and game skies: a billowy
  * shape texture whose edges are eaten into by a finer Worley texture, which is
@@ -128,8 +126,6 @@ uniform float uFrame;
 uniform vec3 uCamPos;
 uniform mat3 uCamMat;
 uniform vec3 uSunDir;
-uniform vec3 uCursor;
-uniform float uCursorAmt;
 uniform float uReveal;     // brief fade-in from a pale haze
 uniform float uBlend;      // how much of the last frame to keep
 uniform sampler3D uShape;
@@ -221,9 +217,6 @@ float density(vec3 p, bool full, float t) {
   vec2 off = vec2(p.x - pathX(p.z), min(p.y - CAM_Y, 0.0) * 1.4);
   float cr = length(off) + (base - 0.5) * 14.0;
   d -= (1.0 - smoothstep(12.0, 30.0, cr)) * 1.2;
-
-  // A gentle thinning where the cursor points
-  d -= smoothstep(10.0, 2.0, length(p - uCursor)) * 0.25 * uCursorAmt;
 
   if (d <= 0.0) return 0.0;
   if (!full) return d;
@@ -468,7 +461,7 @@ export default function Cloudscape({ className }) {
     const U = (n) => gl.getUniformLocation(prog, n)
     const u = {
       res: U('uRes'), time: U('uTime'), frame: U('uFrame'), camPos: U('uCamPos'), camMat: U('uCamMat'),
-      cursor: U('uCursor'), cursorAmt: U('uCursorAmt'), reveal: U('uReveal'),
+      reveal: U('uReveal'),
       blend: U('uBlend'),
     }
     gl.uniform1i(U('uShape'), 0)
@@ -529,17 +522,6 @@ export default function Cloudscape({ className }) {
     })
     ro.observe(canvas)
 
-    // Cursor: heavily smoothed and only a small influence
-    const ptr = { x: 0, y: 0, tx: 0, ty: 0, amt: 0, tamt: 0 }
-    const onMove = (e) => {
-      ptr.tx = (e.clientX / window.innerWidth) * 2 - 1
-      ptr.ty = 1 - (e.clientY / window.innerHeight) * 2
-      ptr.tamt = 1
-    }
-    const onLeave = () => { ptr.tamt = 0 }
-    window.addEventListener('pointermove', onMove, { passive: true })
-    document.documentElement.addEventListener('pointerleave', onLeave)
-
     const INTRO = !reduceMotion
     const start = performance.now()
     let raf = 0
@@ -556,24 +538,12 @@ export default function Cloudscape({ className }) {
       const frameMs = now - last
       if (advance) last = now
 
-      // Time-based easing so it feels the same at any frame rate
-      const dt = advance ? Math.min(frameMs, 100) / 1000 : 0
-      const k = 1 - Math.exp(-dt * 0.7)          // cursor: ~1.5s to settle
-      ptr.x += (ptr.tx - ptr.x) * k
-      ptr.y += (ptr.ty - ptr.y) * k
-      ptr.amt += (ptr.tamt - ptr.amt) * k
-
       // Fly the path, looking a little ahead along it and banking into its turns
       const z = reduceMotion ? 0 : -t * FLY_SPEED
       const yaw = headingAt(z - 10)
       const roll = Math.max(-0.14, Math.min(0.14, (yaw - headingAt(z - 30)) * 1.6))
-      const cam = cameraBasis(yaw + ptr.x * 0.03, -0.03 + ptr.y * 0.015, roll)
+      const cam = cameraBasis(yaw, -0.03, roll)
       const camPos = [pathX(z), CAM_HEIGHT + (reduceMotion ? 0 : 1.5 * Math.sin(t * 0.13)), z]
-
-      // Cursor in the world: a point a few units out along its ray
-      const aspect = canvas.width / canvas.height
-      const dir = norm([0, 1, 2].map((i) => cam.r[i] * ptr.tx * 0.5 * aspect + cam.u[i] * ptr.ty * 0.5 + cam.f[i] * 1.3))
-      const cursor = camPos.map((c, i) => c + dir[i] * 25)
 
       const dst = targets[cur]
       const src = targets[1 - cur]
@@ -586,8 +556,6 @@ export default function Cloudscape({ className }) {
       gl.uniform1f(u.frame, frame++)
       gl.uniform3f(u.camPos, ...camPos)
       gl.uniformMatrix3fv(u.camMat, false, cam.mat)
-      gl.uniform3f(u.cursor, ...cursor)
-      gl.uniform1f(u.cursorAmt, ptr.amt)
       gl.uniform1f(u.reveal, INTRO ? easeOut(t / 1.2) : 1)
       // Keep about 60ms of history, so slow frames don't smear as the camera moves
       const keep = !history ? 0 : advance ? Math.min(0.82, Math.exp(-Math.max(frameMs, 1) / 60)) : 0.85
@@ -648,8 +616,6 @@ export default function Cloudscape({ className }) {
       stopLoop()
       io.disconnect()
       ro.disconnect()
-      window.removeEventListener('pointermove', onMove)
-      document.documentElement.removeEventListener('pointerleave', onLeave)
       gl.deleteTexture(shapeTex)
       gl.deleteTexture(detailTex)
       for (const tg of targets) { gl.deleteTexture(tg.tex); gl.deleteFramebuffer(tg.fbo) }
