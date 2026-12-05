@@ -184,7 +184,8 @@ export default function Home() {
       <section className={styles.hero}>
         <div className={styles.heroInner}>
           <h1 className={styles.headline}>
-            Orchestrator of robot minds.
+            Orchestrator of robot{' '}<br className={styles.wideBreak} />
+            minds.
           </h1>
           <a href="#work" className={styles.scrollCue}>
             See the work
