@@ -12,11 +12,7 @@
   height: 100%;
   z-index: 0;
   display: block;
-  background: linear-gradient(to bottom, #66689c, #e79a86 55%, #ffd0a0);
-}
-
-[data-theme='night'] .sky {
-  background: linear-gradient(to bottom, #04060f, #10152c 60%, #1f2644);
+  background: linear-gradient(to bottom, #5f8acc, #9db8e0 60%, #c6d4ec);
 }
 
 .hero {
@@ -56,7 +52,8 @@
   font-size: clamp(3rem, 8.5vw, 7.5rem);
   line-height: 0.96;
   letter-spacing: -0.02em;
-  text-shadow: 0 2px 40px rgba(70, 30, 45, 0.35);
+  /* A tight shadow for crisp letters on white cloud, a broad one to calm what's behind */
+  text-shadow: 0 1px 3px rgba(28, 42, 78, 0.3), 0 4px 36px rgba(28, 42, 78, 0.45);
   animation: rise 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) 1.3s both;
 }
 
@@ -71,9 +68,10 @@
   padding: 0.7rem 1.1rem;
   font-size: 0.94rem;
   color: inherit;
-  border: 1px solid rgba(255, 248, 239, 0.55);
+  border: 1px solid rgba(255, 248, 239, 0.6);
   border-radius: 999px;
-  background: rgba(255, 248, 239, 0.08);
+  background: rgba(28, 42, 78, 0.16);
+  text-shadow: 0 1px 3px rgba(28, 42, 78, 0.4);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   animation: rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 2.3s both;
@@ -82,7 +80,7 @@
 .scrollCue:hover {
   color: inherit;
   text-decoration: none;
-  background: rgba(255, 248, 239, 0.18);
+  background: rgba(28, 42, 78, 0.26);
 }
 
 @keyframes rise {
