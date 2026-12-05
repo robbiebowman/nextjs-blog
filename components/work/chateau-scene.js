@@ -1,52 +1,80 @@
 /*
- * The Château de Paraza miniature, drawn with three.js.
+ * Château de Paraza and the land round it, drawn with three.js.
  *
- * The model was built and lit in Blender, with all its lighting baked into
- * three textures (ground, buildings, plants), so here it is drawn unlit: what
- * you see is the Cycles render, from any angle. Only small living touches are
- * added live: birds wheeling over the vineyards and a few cotton-wool clouds.
+ * Everything was built and lit in Blender, its lighting baked into textures
+ * (and, for the far hills, into vertex colours), so here it is drawn unlit:
+ * what you see is the Cycles render, from any angle. Live touches are added
+ * on top: a sky, haze that melts the hills into it, clouds and birds.
  *
- * The camera moves between named views (rest, hover, focus, dive), and the
- * mouse nudges it round the model.
+ * In the card the estate is a vignette, its edges dissolving into the page.
+ * Opened, the vignette blossoms into the whole valley under the sky ("reveal"
+ * runs 0 to 1), and the pointer turns the view within limits.
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 
 const DIR = '/models/chateau'
-export const ASPECT = 1.5 // the canvas's width : height
+export const ASPECT = 1.5 // the card still's width : height
 
-// Camera views: yaw (degrees round from the front), pitch (degrees above the
-// horizon), fit (how much of the frame the model fills, 0 to aim freely
-// instead), zoom and aim (for free aiming)
+// Blender metres to scene units: 1 unit is 100 m. Blender (x, y, z) is three (x, z, -y).
+const S = 0.01
+const at = (x, y, z = 0) => new THREE.Vector3(x * S, z * S, -y * S)
+const ESTATE = at(20, -10)
+
+// Camera views. target: what it looks at; yaw: degrees round from the south;
+// pitch: degrees down; dist: units from the target; hfov: horizontal field of
+// view (vertical follows from the aspect, within vmin..vmax); reveal: 0 is the
+// vignette, 1 the whole world.
 export const VIEWS = {
-  rest: { yaw: -16, pitch: 34, fit: 0.88, zoom: 1, lift: 0 },
-  hover: { yaw: -24, pitch: 31, fit: 0.88, zoom: 1, lift: 0 },
-  focus: { yaw: -20, pitch: 30, fit: 0.92, zoom: 1, lift: 0 },
-  dive: { yaw: -2, pitch: 16, fit: 0, zoom: 7.5, lift: 0.02, aim: [0.0, 0.05, 0.06] },
+  rest: { target: at(16, -14, 0), yaw: -16, pitch: 36, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
+  hover: { target: at(16, -14, 0), yaw: -23, pitch: 33, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
+  focus: { target: at(3, 0, 32), yaw: -17, pitch: 9, dist: 2.75, hfov: 58, vmin: 34, vmax: 64, reveal: 1 },
+  dive: { target: at(0, -3, 4), yaw: -4, pitch: 6, dist: 0.16, hfov: 62, vmin: 34, vmax: 64, reveal: 1 },
 }
+const KEYS = ['yaw', 'pitch', 'dist', 'hfov', 'vmin', 'vmax', 'reveal']
+
+// The vignette: an ellipse round the estate (units), soft at its edge
+const VIG = { rx: 1.45, rz: 1.1, soft: 0.36 }
+
+const SKY = { zenith: '#86acd6', glow: '#f1dcc0', haze: '#dfdcd2' }
+const FOG_DENSITY = 0.025
 
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 const easeIn = (t) => t * t * t
+
+const MAPS = {
+  BakeTerrain: 'terrain',
+  BakeBuild: 'build',
+  BakeVillage: 'village',
+  BakeWays: 'ways',
+  BakePlants: 'plants',
+  BakeFarPlants: 'farplants',
+}
 
 let assets = null // loaded once, shared by every mount
 
 function loadAssets() {
   if (assets) return assets
+  // Touch devices get the half-size textures: a quarter of the memory
+  const small = !window.matchMedia('(hover: hover)').matches && navigator.maxTouchPoints > 0
   const draco = new DRACOLoader().setDecoderPath('/draco/')
   const gltf = new GLTFLoader().setDRACOLoader(draco)
   const tex = new THREE.TextureLoader()
   const texture = (name) =>
-    tex.loadAsync(`${DIR}/${name}.webp`).then((t) => {
+    tex.loadAsync(`${DIR}/${name}${small ? '-2k' : ''}.webp`).then((t) => {
       t.flipY = false
       t.colorSpace = THREE.SRGBColorSpace
       t.anisotropy = 8
       return t
     })
-  assets = Promise.all([gltf.loadAsync(`${DIR}/chateau.glb`), texture('terrain'), texture('build'), texture('plants')])
-    .then(([g, terrain, build, plants]) => {
+  const names = Object.values(MAPS)
+  assets = Promise.all([gltf.loadAsync(`${DIR}/chateau.glb`), ...names.map(texture)])
+    .then(([g, ...ts]) => {
       draco.dispose()
-      return { scene: g.scene, maps: { BakeTerrain: terrain, BakeBuild: build, BakePlants: plants } }
+      const maps = {}
+      names.forEach((n, i) => { maps[n] = ts[i] })
+      return { scene: g.scene, maps }
     })
     .catch((e) => {
       assets = null
@@ -55,117 +83,157 @@ function loadAssets() {
   return assets
 }
 
-// A soft round shadow under the plinth
-function shadowTexture() {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const g = c.getContext('2d')
-  const r = g.createRadialGradient(128, 128, 10, 128, 128, 128)
-  r.addColorStop(0, 'rgba(40,30,20,0.55)')
-  r.addColorStop(0.55, 'rgba(40,30,20,0.25)')
-  r.addColorStop(1, 'rgba(40,30,20,0)')
-  g.fillStyle = r
-  g.fillRect(0, 0, 256, 256)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  return t
+// Fade every surface by its distance from the estate: the vignette's soft edge
+function withFade(material, uniforms) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;\nuniform vec2 uCentre;\nuniform vec2 uRadius;\nuniform float uSoft;\nuniform vec2 uRes;\nuniform float uEdge;')
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        float e = length((vWorldPos.xz - uCentre) / uRadius);
+        float fade = 1.0 - smoothstep(1.0 - uSoft, 1.0, e);
+        // in the card, the frame's own edges are soft too, whatever the screen's shape
+        vec2 q = gl_FragCoord.xy / uRes;
+        vec2 m = vec2(0.16, 0.16 * uRes.x / uRes.y) * 0.85;
+        float edge = smoothstep(0.0, m.x, q.x) * smoothstep(0.0, m.x, 1.0 - q.x) * smoothstep(0.0, m.y, q.y) * smoothstep(0.0, m.y, 1.0 - q.y);
+        fade *= mix(1.0, edge, uEdge);
+        gl_FragColor = vec4(gl_FragColor.rgb * fade, fade);`
+      )
+  }
+  return material
 }
 
-function makeBird() {
+function skyMaterial(sunDir) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uZenith: { value: new THREE.Color(SKY.zenith) },
+      uGlow: { value: new THREE.Color(SKY.glow) },
+      uHaze: { value: new THREE.Color(SKY.haze) },
+      uSun: { value: sunDir },
+      uAlpha: { value: 0 },
+    },
+    vertexShader: `varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: `varying vec3 vDir;
+      uniform vec3 uZenith; uniform vec3 uGlow; uniform vec3 uHaze; uniform vec3 uSun; uniform float uAlpha;
+      void main() {
+        float h = vDir.y;
+        // haze at the horizon, a warm band above it, deepening to blue overhead
+        vec3 c = mix(uHaze, uGlow, smoothstep(-0.02, 0.05, h));
+        c = mix(c, uZenith, smoothstep(0.03, 0.32, h));
+        float s = max(0.0, dot(normalize(vDir), normalize(uSun)));
+        c += vec3(1.0, 0.82, 0.6) * pow(s, 24.0) * 0.25 + vec3(1.0, 0.9, 0.75) * pow(s, 4.0) * 0.08;
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+        gl_FragColor = vec4(gl_FragColor.rgb * uAlpha, uAlpha);
+      }`,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+  })
+}
+
+function makeBird(uniforms) {
   const geo = new THREE.BufferGeometry()
   // two wings meeting at the body; the outer vertices flap
-  const v = new Float32Array([0, 0, 0.004, -0.012, 0, -0.002, 0, 0, -0.004, 0, 0, 0.004, 0.012, 0, -0.002, 0, 0, -0.004])
+  const v = new Float32Array([0, 0, 0.4, -1.2, 0, -0.2, 0, 0, -0.4, 0, 0, 0.4, 1.2, 0, -0.2, 0, 0, -0.4])
   geo.setAttribute('position', new THREE.BufferAttribute(v, 3))
-  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x3b3430, side: THREE.DoubleSide }))
-  return m
+  return new THREE.Mesh(geo, withFade(new THREE.MeshBasicMaterial({ color: 0x3b3430, side: THREE.DoubleSide }), uniforms))
 }
 
-function makeCloud(rng) {
+function makeCloud(rng, mat) {
   const g = new THREE.Group()
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffe9d2, emissiveIntensity: 0.55 })
-  const n = 4 + Math.floor(rng() * 3)
+  const n = 4 + Math.floor(rng() * 4)
   for (let i = 0; i < n; i++) {
     const s = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), mat)
-    const r = 0.018 + rng() * 0.014
-    s.scale.set(r * 1.25, r, r)
-    s.position.set((i - n / 2) * 0.02 + rng() * 0.01, rng() * 0.01 + (i % 2) * 0.006, rng() * 0.015)
+    const r = 0.28 + rng() * 0.26
+    s.scale.set(r * 1.3, r * 0.85, r)
+    s.position.set((i - n / 2) * 0.34 + rng() * 0.15, rng() * 0.12 + (i % 2) * 0.1, rng() * 0.25)
     g.add(s)
   }
   return g
 }
 
 export function createChateau(canvas, { onReady } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false })
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' })
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.setClearColor(0x000000, 0)
 
+  const fade = {
+    uCentre: { value: new THREE.Vector2(ESTATE.x, ESTATE.z) },
+    uRadius: { value: new THREE.Vector2(VIG.rx, VIG.rz) },
+    uSoft: { value: VIG.soft },
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uEdge: { value: 1 },
+  }
   const scene = new THREE.Scene()
-  const camera = new THREE.PerspectiveCamera(28, ASPECT, 0.01, 50)
-  const world = new THREE.Group()
-  scene.add(world)
-  scene.add(new THREE.HemisphereLight(0xfff4e6, 0xb7c7a0, 1.6))
-  const sun = new THREE.DirectionalLight(0xffe0b8, 1.4)
-  sun.position.set(-1, 2, 1.5)
-  scene.add(sun)
+  scene.fog = new THREE.FogExp2(new THREE.Color(SKY.haze), FOG_DENSITY)
+  const camera = new THREE.PerspectiveCamera(30, ASPECT, 0.01, 400)
+  scene.add(new THREE.HemisphereLight(0xfff4e6, 0xc9cfc0, 1.7))
+  const sunDir = new THREE.Vector3(-0.56, 0.485, 0.67).normalize()
+  const sunLight = new THREE.DirectionalLight(0xffe0b8, 1.2)
+  sunLight.position.copy(sunDir)
+  scene.add(sunLight)
 
-  let radius = 1
-  let center = new THREE.Vector3()
-  let hull = [] // points sampled over the model, for fitting it in frame
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), skyMaterial(sunDir))
+  sky.renderOrder = -1
+  sky.frustumCulled = false
+  scene.add(sky)
+
   let ready = false
+  const solid = [] // meshes to test for the château under the pointer
   const birds = []
   const clouds = []
   let living = 0 // how visible birds and clouds are, 0..1
 
   // Camera state, eased between views
-  const cur = { ...VIEWS.rest, aim: [0, 0, 0] }
+  const cur = { ...VIEWS.rest, target: VIEWS.rest.target.clone() }
   let tween = null
   const nudge = { x: 0, y: 0, tx: 0, ty: 0 }
-
-  const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false })
-  )
-  shadow.rotation.x = -Math.PI / 2
-  world.add(shadow)
+  let aspect = ASPECT
 
   loadAssets().then(({ scene: model, maps }) => {
     const m = model.clone(true)
     m.traverse((o) => {
       if (!o.isMesh) return
-      const map = maps[o.name] || maps[o.parent?.name]
-      o.material = new THREE.MeshBasicMaterial({ map })
+      const key = MAPS[o.name] || MAPS[o.parent?.name] // no map: lit by vertex colour
+      const mat = key
+        ? new THREE.MeshBasicMaterial({ map: maps[key] })
+        : new THREE.MeshBasicMaterial({ vertexColors: true, color: o.name === 'BakeVines' ? new THREE.Color(1.25, 1.25, 1.2) : 0xffffff })
+      o.material = withFade(mat, fade)
+      if (key === 'build') solid.push(o)
     })
-    // Blender metres to model units: the whole base is about 1.45 wide
-    m.scale.setScalar(0.01)
-    world.add(m)
-    const box = new THREE.Box3().setFromObject(m)
-    const sphere = box.getBoundingSphere(new THREE.Sphere())
-    center = new THREE.Vector3(sphere.center.x, box.min.y + (box.max.y - box.min.y) * 0.2, sphere.center.z)
-    radius = sphere.radius
-    shadow.position.set(0, box.min.y - 0.002, 0.01)
-    shadow.scale.set((box.max.x - box.min.x) * 1.12, (box.max.z - box.min.z) * 1.2, 1)
+    m.scale.setScalar(S) // the GLB is in metres
+    scene.add(m)
     m.updateMatrixWorld(true)
-    m.traverse((o) => {
-      if (!o.isMesh) return
-      const pos = o.geometry.attributes.position
-      const step = Math.max(1, Math.floor(pos.count / 700))
-      for (let i = 0; i < pos.count; i += step) hull.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld))
-    })
 
-    // Birds wheel above the vineyards behind the house
-    for (let i = 0; i < 6; i++) {
-      const b = makeBird()
-      b.userData = { r: 0.12 + (i % 3) * 0.05, h: 0.28 + (i % 2) * 0.05, speed: 0.22 + i * 0.03, phase: i * 1.1, cx: -0.1 + (i % 2) * 0.25, cz: -0.22 }
-      world.add(b)
+    // Swallows over the house
+    for (let i = 0; i < 7; i++) {
+      const b = makeBird(fade)
+      b.scale.setScalar(S)
+      b.userData = { r: 0.25 + (i % 3) * 0.12, h: 0.32 + (i % 2) * 0.06, speed: 0.22 + i * 0.03, phase: i * 1.1, cx: -0.1 + (i % 2) * 0.35, cz: -0.25 }
+      scene.add(b)
       birds.push(b)
     }
+    // Fair-weather clouds over the hills
+    const cmat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffe9d2, emissiveIntensity: 0.5 })
     let seed = 7
     const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
-    for (let i = 0; i < 3; i++) {
-      const c = makeCloud(rng)
-      c.userData = { x: -0.5 + i * 0.45, y: 0.2 + (i % 2) * 0.03, z: -0.42 + i * 0.1, speed: 0.01 + i * 0.003 }
-      world.add(c)
+    for (let i = 0; i < 11; i++) {
+      const c = makeCloud(rng, cmat)
+      c.userData = { x: -30 + i * 6 + rng() * 3, y: 4.5 + rng() * 3, z: -22 - rng() * 40, speed: 0.04 + rng() * 0.05 }
+      c.scale.setScalar(1.6 + rng() * 1.6)
+      scene.add(c)
       clouds.push(c)
     }
     setLiving(0)
@@ -177,72 +245,39 @@ export function createChateau(canvas, { onReady } = {}) {
   function setLiving(k) {
     living = k
     for (const b of birds) b.visible = k > 0.01
-    for (const c of clouds) {
-      c.visible = k > 0.01
-      c.scale.setScalar(Math.max(0.001, k))
-    }
+    for (const c of clouds) c.visible = k > 0.01
   }
 
-  const ndc = new THREE.Vector3()
-  function setCamera(target, dist, yaw, pitch) {
-    camera.position.set(
-      target.x + dist * Math.cos(pitch) * Math.sin(yaw),
-      target.y + dist * Math.sin(pitch),
-      target.z + dist * Math.cos(pitch) * Math.cos(yaw)
-    )
-    camera.near = dist * 0.05
-    camera.far = dist + radius * 4
-    camera.updateProjectionMatrix()
-    camera.lookAt(target)
-    camera.updateMatrixWorld()
-  }
-
-  // The model's extent on screen, in normalised device coordinates
-  function extent() {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-    for (const p of hull) {
-      ndc.copy(p).project(camera)
-      if (ndc.x < x0) x0 = ndc.x
-      if (ndc.x > x1) x1 = ndc.x
-      if (ndc.y < y0) y0 = ndc.y
-      if (ndc.y > y1) y1 = ndc.y
-    }
-    return { x0, x1, y0, y1 }
+  function setReveal(r) {
+    // the vignette's edge runs out past the horizon; the sky fills in behind
+    const k = 1 + 200 * Math.pow(r, 3)
+    fade.uRadius.value.set(VIG.rx * k, VIG.rz * k)
+    fade.uEdge.value = 1 - THREE.MathUtils.smoothstep(r, 0, 0.45)
+    sky.material.uniforms.uAlpha.value = THREE.MathUtils.smoothstep(r, 0.35, 0.95)
   }
 
   function placeCamera() {
     const v = cur
     const yaw = THREE.MathUtils.degToRad(v.yaw + nudge.x)
-    const pitch = THREE.MathUtils.degToRad(Math.max(6, Math.min(70, v.pitch + nudge.y)))
-    const base = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 0.8
-    const target = center.clone().add(new THREE.Vector3(v.aim[0], v.aim[1] + v.lift, v.aim[2]))
-    // Free aim: distance from zoom
-    const free = base / v.zoom
-    let dist = free
-    let shift = [0, 0]
-    // Fitted: move in or out until the model fills the frame, then shift the
-    // lens so it sits in the middle
-    const w = Math.min(1, v.fit / 0.9)
-    if (w > 0 && hull.length) {
-      let d = base
-      for (let i = 0; i < 3; i++) {
-        setCamera(target, d, yaw, pitch)
-        const e = extent()
-        const k = Math.max((e.x1 - e.x0) / 2, (e.y1 - e.y0) / 2) / (v.fit || 0.96)
-        d *= k
-      }
-      setCamera(target, d, yaw, pitch)
-      const e = extent()
-      shift = [(e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2]
-      dist = free + (d - free) * w
-      shift = [shift[0] * w, shift[1] * w]
-    }
-    setCamera(target, dist, yaw, pitch)
-    if (shift[0] || shift[1]) {
-      camera.projectionMatrix.elements[8] += shift[0]
-      camera.projectionMatrix.elements[9] += shift[1]
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-    }
+    const pitch = THREE.MathUtils.degToRad(Math.max(2, Math.min(70, v.pitch + nudge.y)))
+    const t = v.target
+    camera.position.set(
+      t.x + v.dist * Math.cos(pitch) * Math.sin(yaw),
+      t.y + v.dist * Math.sin(pitch),
+      t.z + v.dist * Math.cos(pitch) * Math.cos(yaw)
+    )
+    // horizontal field of view held, so the width frames the same at any shape
+    const h = THREE.MathUtils.degToRad(v.hfov)
+    const vf = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(h / 2) / aspect))
+    camera.fov = Math.max(v.vmin, Math.min(v.vmax, vf))
+    camera.aspect = aspect
+    camera.near = Math.max(0.004, v.dist * 0.02)
+    camera.far = 400
+    camera.updateProjectionMatrix()
+    camera.lookAt(t)
+    camera.updateMatrixWorld()
+    sky.position.copy(camera.position)
+    setReveal(v.reveal)
   }
 
   function draw() {
@@ -254,7 +289,7 @@ export function createChateau(canvas, { onReady } = {}) {
   // ---- the frame loop runs only while something moves
   let frame = 0
   let last = 0
-  let alive = false // the model is up: idle motion runs
+  let alive = false // up and moving: idle motion runs
   const t0 = performance.now()
   function tick(now) {
     frame = 0
@@ -264,8 +299,8 @@ export function createChateau(canvas, { onReady } = {}) {
     if (tween) {
       const t = Math.min(1, (now - tween.start) / tween.duration)
       const k = tween.easing(t)
-      for (const key of ['yaw', 'pitch', 'zoom', 'lift', 'fit']) cur[key] = tween.from[key] + (tween.to[key] - tween.from[key]) * k
-      cur.aim = tween.from.aim.map((a, i) => a + ((tween.to.aim || [0, 0, 0])[i] - a) * k)
+      for (const key of KEYS) cur[key] = tween.from[key] + (tween.to[key] - tween.from[key]) * k
+      cur.target.lerpVectors(tween.from.target, tween.to.target, k)
       if (tween.living != null) setLiving(tween.fromLiving + (tween.living - tween.fromLiving) * k)
       if (t >= 1) {
         const done = tween.resolve
@@ -273,7 +308,7 @@ export function createChateau(canvas, { onReady } = {}) {
         done()
       } else moving = true
     }
-    const kk = 1 - Math.exp(-dt * 6)
+    const kk = 1 - Math.exp(-dt * 4)
     nudge.x += (nudge.tx - nudge.x) * kk
     nudge.y += (nudge.ty - nudge.y) * kk
     if (Math.abs(nudge.tx - nudge.x) + Math.abs(nudge.ty - nudge.y) > 0.02) moving = true
@@ -282,9 +317,9 @@ export function createChateau(canvas, { onReady } = {}) {
       for (const b of birds) {
         const u = b.userData
         const a = s * u.speed + u.phase
-        b.position.set(center.x + u.cx + Math.cos(a) * u.r, center.y + u.h + Math.sin(a * 2) * 0.01, center.z + u.cz + Math.sin(a) * u.r * 0.6)
+        b.position.set(ESTATE.x + u.cx + Math.cos(a) * u.r, u.h + Math.sin(a * 2) * 0.02, ESTATE.z + u.cz + Math.sin(a) * u.r * 0.6)
         b.rotation.y = -a
-        const flap = Math.sin(s * 9 + u.phase * 3) * 0.006
+        const flap = Math.sin(s * 9 + u.phase * 3) * 0.6
         const p = b.geometry.attributes.position
         p.setY(1, flap)
         p.setY(4, flap)
@@ -292,8 +327,8 @@ export function createChateau(canvas, { onReady } = {}) {
       }
       for (const c of clouds) {
         const u = c.userData
-        const x = ((u.x + s * u.speed + 0.8) % 1.6) - 0.8
-        c.position.set(center.x + x, center.y + u.y, center.z + u.z)
+        const x = ((u.x + s * u.speed + 40) % 80) - 40
+        c.position.set(x, u.y, u.z)
       }
     }
     draw()
@@ -305,27 +340,32 @@ export function createChateau(canvas, { onReady } = {}) {
   }
 
   function view(name, duration = 700, { easing = ease, living: liv } = {}) {
-    const to = { aim: [0, 0, 0], ...VIEWS[name] }
+    const to = VIEWS[name]
     if (tween) tween.resolve()
     if (!duration) {
-      Object.assign(cur, to)
+      for (const key of KEYS) cur[key] = to[key]
+      cur.target.copy(to.target)
       tween = null
       if (liv != null) setLiving(liv)
       draw()
       return Promise.resolve()
     }
     return new Promise((resolve) => {
-      tween = { from: { ...cur, aim: [...cur.aim] }, to, start: performance.now(), duration, easing, resolve, living: liv, fromLiving: living }
+      tween = { from: { ...cur, target: cur.target.clone() }, to, start: performance.now(), duration, easing, resolve, living: liv, fromLiving: living }
       kick()
     })
   }
 
+  const ray = new THREE.Raycaster()
   return {
+    views: VIEWS, // for tuning in development
     get ready() { return ready },
     // Size the drawing buffer: css size of the canvas element and pixels per css px
     resize(w, h, pixelRatio) {
+      aspect = w / h
       renderer.setPixelRatio(pixelRatio)
       renderer.setSize(w, h, false)
+      renderer.getDrawingBufferSize(fade.uRes.value)
       draw()
     },
     view,
@@ -338,33 +378,49 @@ export function createChateau(canvas, { onReady } = {}) {
     // Pointer as -1..1 across the area that steers; range in degrees
     point(nx, ny, range = 14) {
       nudge.tx = nx * range
-      nudge.ty = -ny * range * 0.45
+      nudge.ty = -ny * range * 0.35
       kick()
     },
     settle(immediate) {
       nudge.tx = nudge.ty = 0
       if (immediate) { nudge.x = nudge.y = 0; draw() } else kick()
     },
+    // Is the château (or its courtyard) under this point of the canvas, -1..1?
+    hitsChateau(nx, ny) {
+      if (!ready) return false
+      ray.setFromCamera(new THREE.Vector2(nx, -ny), camera)
+      const hit = ray.intersectObjects(solid, false)[0]
+      if (!hit) return false
+      const x = hit.point.x / S
+      const y = -hit.point.z / S
+      return x > -30 && x < 30 && y > -35 && y < 24
+    },
     draw,
     // The rest view at any size, for making the card's still image
     snapshot(w) {
       const size = renderer.getSize(new THREE.Vector2())
       const pr = renderer.getPixelRatio()
-      const keep = { ...cur, aim: [...cur.aim] }
-      Object.assign(cur, VIEWS.rest, { aim: [0, 0, 0] })
+      const keepAspect = aspect
+      const keep = { ...cur, target: cur.target.clone() }
+      for (const key of KEYS) cur[key] = VIEWS.rest[key]
+      cur.target.copy(VIEWS.rest.target)
       const n = { x: nudge.x, y: nudge.y }
       nudge.x = nudge.y = 0
       const was = living
       setLiving(0)
+      aspect = ASPECT
       renderer.setPixelRatio(1)
       renderer.setSize(w, Math.round(w / ASPECT), false)
+      renderer.getDrawingBufferSize(fade.uRes.value)
       draw()
       const url = renderer.domElement.toDataURL('image/png')
       Object.assign(cur, keep)
       Object.assign(nudge, n)
       setLiving(was)
+      aspect = keepAspect
       renderer.setPixelRatio(pr)
       renderer.setSize(size.x, size.y, false)
+      renderer.getDrawingBufferSize(fade.uRes.value)
       draw()
       return url
     },
