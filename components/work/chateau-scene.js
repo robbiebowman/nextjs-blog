@@ -6,9 +6,10 @@
  * what you see is the Cycles render, from any angle. Live touches are added
  * on top: a sky, haze that melts the hills into it, clouds and birds.
  *
- * In the card the estate is a vignette, its edges dissolving into the page.
- * Opened, the vignette blossoms into the whole valley under the sky ("reveal"
- * runs 0 to 1), and the pointer turns the view within limits.
+ * In the card the valley fills a window behind a copy of the wedding site's
+ * hero; opened, that window grows to the whole screen and the pointer turns
+ * the view within limits. (A vignette that dissolves the estate into the page
+ * is still here, as "reveal" below 1, though no view uses it now.)
  */
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -16,6 +17,9 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 
 const DIR = '/models/chateau'
 export const ASPECT = 1.5 // the card still's width : height
+// The card's framing: its still is ASPECT wide with this horizontal field of
+// view, and the card shows it as an image "cover"s its box (see frameCard)
+const CARD_HFOV = 50
 
 // Blender metres to scene units: 1 unit is 100 m. Blender (x, y, z) is three (x, z, -y).
 const S = 0.01
@@ -27,8 +31,8 @@ const ESTATE = at(20, -10)
 // view (vertical follows from the aspect, within vmin..vmax); reveal: 0 is the
 // vignette, 1 the whole world.
 export const VIEWS = {
-  rest: { target: at(16, -14, 0), yaw: -16, pitch: 36, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
-  hover: { target: at(16, -14, 0), yaw: -23, pitch: 33, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
+  rest: { target: at(3, 2, 12), yaw: -12, pitch: 10.5, dist: 1.6, hfov: CARD_HFOV, vmin: 0, vmax: 179, reveal: 1 },
+  hover: { target: at(3, 2, 10), yaw: -16, pitch: 10, dist: 1.5, hfov: CARD_HFOV, vmin: 0, vmax: 179, reveal: 1 },
   focus: { target: at(3, 2, 12), yaw: -12, pitch: 10.5, dist: 1.6, hfov: 52, vmin: 32, vmax: 60, reveal: 1 },
   dive: { target: at(0, -3, 4), yaw: -4, pitch: 6, dist: 0.16, hfov: 62, vmin: 34, vmax: 64, reveal: 1 },
 }
@@ -394,8 +398,10 @@ export function createChateau(canvas, { onReady } = {}) {
     if (!frame) frame = requestAnimationFrame(tick)
   }
 
+  let curName = 'rest'
   function view(name, duration = 700, { easing = ease, living: liv } = {}) {
     const to = VIEWS[name]
+    curName = name
     if (tween) tween.resolve()
     if (!duration) {
       for (const key of KEYS) cur[key] = to[key]
@@ -451,6 +457,15 @@ export function createChateau(canvas, { onReady } = {}) {
       return x > -30 && x < 30 && y > -35 && y < 24
     },
     draw,
+    // Frame the card's views for the part of the canvas the card shows: cw, its
+    // width as a fraction of the canvas's, and ac, its width : height. The card
+    // then shows just what its still does, as that still covers the same box.
+    frameCard(cw, ac) {
+      const t = Math.tan(THREE.MathUtils.degToRad(CARD_HFOV) / 2) * Math.min(1, ac / ASPECT)
+      const h = THREE.MathUtils.radToDeg(2 * Math.atan(t / cw))
+      VIEWS.rest.hfov = VIEWS.hover.hfov = h
+      if (!tween && (curName === 'rest' || curName === 'hover')) { cur.hfov = h; draw() }
+    },
     // The rest view at any size, for making the card's still image
     snapshot(w) {
       const size = renderer.getSize(new THREE.Vector2())
@@ -458,6 +473,7 @@ export function createChateau(canvas, { onReady } = {}) {
       const keepAspect = aspect
       const keep = { ...cur, target: cur.target.clone() }
       for (const key of KEYS) cur[key] = VIEWS.rest[key]
+      cur.hfov = CARD_HFOV
       cur.target.copy(VIEWS.rest.target)
       const n = { x: nudge.x, y: nudge.y }
       nudge.x = nudge.y = 0

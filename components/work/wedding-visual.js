@@ -4,21 +4,28 @@ import Image from 'next/image'
 import styles from './wedding.module.css'
 import showcase from './showcase.module.css'
 import { ShowcaseStage, s3, useShowcase } from './showcase'
+import WeddingHero from './wedding-hero'
 
 /*
- * Wedding website card: the château and its valley, built and lit in Blender
- * and drawn live with three.js (see chateau-scene.js).
- *   Rest:         a still of the estate as a soft-edged vignette, rendered from
- *                 the same camera, sits in front of the site's screenshot.
- *   Hover:        the live scene takes over and turns to the pointer.
- *   First click:  the vignette fills the screen and blossoms into the whole
- *                 landscape under the sky; the pointer looks round it.
+ * Wedding website card: the site's home page in miniature, with the château
+ * and its valley, built and lit in Blender and drawn live with three.js (see
+ * chateau-scene.js), where the site has its painting.
+ *   Rest:         a still of the valley fills the card under the site's
+ *                 header and frosted cards.
+ *   Hover:        the live scene takes over behind them and turns to the pointer.
+ *   First click:  the site's cards fade away and the view opens out from the
+ *                 card to the whole screen; the pointer looks round it.
  *   The château:  click it (or Visit the site) to swoop down to the front door
  *                 and on to the site.
+ *
+ * The canvas is always the size of the screen. In the card it is scaled down
+ * to cover the card, and clipped to it.
  */
 
-// Where the model rests in the card: centre and width, as fractions of the card
-const REST = { cx: 0.35, cy: 0.56, w: 0.64 }
+const EASE = 'cubic-bezier(0.45, 0, 0.2, 1)'
+// The site's hero is laid out at least this wide, so small screens see the
+// desktop page in miniature rather than its phone layout filling the card
+const HERO_MIN_W = 1100
 const SITE_BG = '#d6d3d1' // the site's own backdrop while its painting loads
 
 export default function WeddingVisual({ project, launchRef, priority }) {
@@ -27,12 +34,28 @@ export default function WeddingVisual({ project, launchRef, priority }) {
   const [near, setNear] = useState(false)
   const [ready, setReady] = useState(false)
   const [launch, setLaunch] = useState(false)
+  const clipRef = useRef(null)
+  const heroRef = useRef(null)
+  const cardHeroRef = useRef(null)
+  const fallbackRef = useRef(null)
 
   const dpr = () => Math.min(2, window.devicePixelRatio || 1)
 
   const anchor = () => {
     const p = sc.panelRef.current.getBoundingClientRect()
-    return { x: p.left + p.width * REST.cx, y: p.top + p.height * REST.cy }
+    return { x: p.left + p.width / 2, y: p.top + p.height / 2 }
+  }
+
+  // The card's window onto the canvas, in the canvas's own pixels
+  const cardClip = (g) => `inset(${g.crop.y}px ${g.crop.x}px ${g.crop.y}px ${g.crop.x}px round ${g.crop.r}px)`
+  const fullClip = 'inset(0px 0px 0px 0px round 0px)'
+  const clipTo = (to, duration) => {
+    const el = clipRef.current
+    if (!el) return
+    el.getAnimations().forEach((a) => a.cancel())
+    const from = getComputedStyle(el).clipPath
+    el.style.clipPath = to
+    if (duration) el.animate([{ clipPath: from }, { clipPath: to }], { duration, easing: EASE })
   }
 
   // Draw at the size the canvas is shown at: small in the card, full in focus
@@ -40,7 +63,10 @@ export default function WeddingVisual({ project, launchRef, priority }) {
   const sizeFor = (g, full) => {
     const k = full ? 1 : g.kRest * 1.12
     const budget = Math.sqrt(4.5e6 / (g.W * g.H))
-    sceneRef.current?.resize(g.W, g.H, Math.min(dpr() * Math.min(1, k), budget))
+    const s = sceneRef.current
+    if (!s) return
+    s.frameCard(g.crop.w / g.W, g.crop.w / g.crop.h)
+    s.resize(g.W, g.H, Math.min(dpr() * Math.min(1, k), budget))
   }
 
   const sc = useShowcase({
@@ -53,24 +79,42 @@ export default function WeddingVisual({ project, launchRef, priority }) {
       const p = sc.panelRef.current.getBoundingClientRect()
       const { x: ax, y: ay } = anchor()
       // The canvas is the size of the screen; in the card it is scaled down
-      // so the still's width matches it exactly
+      // just enough to cover the card, and clipped to it
       const W = vw
       const H = vh
-      const kRest = (p.width * REST.w) / W
+      const kRest = Math.max(p.width / W, p.height / H)
+      const radius = parseFloat(getComputedStyle(sc.panelRef.current).borderTopLeftRadius) || 0
+      const crop = { w: p.width / kRest, h: p.height / kRest, r: radius / kRest }
+      crop.x = (W - crop.w) / 2
+      crop.y = (H - crop.h) / 2
       const dx = vw / 2 - ax
       const dy = vh / 2 - ay
+      const rest = `translate3d(0px, 0px, 0px) ${s3(kRest)}`
       const g = {
-        W, H, kRest,
-        enterDuration: 1300,
+        W, H, kRest, crop,
+        enterDuration: 600,
         leaveDuration: 900,
-        rest: `translate3d(0px, 0px, 0px) ${s3(kRest)}`,
-        box: `translate3d(0px, ${-p.height * 0.05}px, 0px) ${s3(kRest * 1.06)}`,
+        rest,
+        box: rest, // hover stays in the card; only the scene inside it moves
         pop: `translate3d(${dx * 0.5}px, ${dy * 0.5}px, 0px) ${s3(kRest + (1 - kRest) * 0.4)}`,
         screen: `translate3d(${dx}px, ${dy}px, 0px) ${s3(1)}`,
       }
       const c = canvasRef.current
       if (c) { c.style.width = `${W}px`; c.style.height = `${H}px` }
-      sizeFor(g, sc.stageRef.current?.dataset.stage === 'focus')
+      // The site's hero, laid out as on a screen the card's shape (and at least
+      // HERO_MIN_W wide): on the stage over the canvas's window, in the card
+      // scaled down to fit it
+      const m = Math.min(1, crop.w / HERO_MIN_W)
+      const box = { left: `${crop.x}px`, top: `${crop.y}px`, width: `${crop.w}px`, height: `${crop.h}px` }
+      const page = { width: `${crop.w / m}px`, height: `${crop.h / m}px`, transformOrigin: '0 0' }
+      if (heroRef.current) Object.assign(heroRef.current.style, page, { left: box.left, top: box.top, transform: `scale(${m})` })
+      if (fallbackRef.current) Object.assign(fallbackRef.current.style, box)
+      if (cardHeroRef.current) {
+        Object.assign(cardHeroRef.current.style, page, { left: '0px', top: '0px', transform: `scale(${kRest * m})`, visibility: 'visible' })
+      }
+      const state = sc.stageRef.current?.dataset.stage
+      if (state !== 'focus' && state !== 'open' && state !== 'launch') clipTo(cardClip(g))
+      sizeFor(g, state === 'focus')
       return g
     },
     reset: (g) => {
@@ -99,12 +143,15 @@ export default function WeddingVisual({ project, launchRef, priority }) {
         })
       },
       focus: (g) => {
+        // the window opens out to the screen as it grows to fill it
+        clipTo(fullClip, 1000)
         const s = sceneRef.current
         if (!s) return
         sizeFor(g, true)
         s.view('focus', 1500, { living: 1 })
       },
       beforeUnfocus: async (g) => {
+        clipTo(cardClip(g), 850)
         const s = sceneRef.current
         if (!s) return
         s.settle()
@@ -197,29 +244,22 @@ export default function WeddingVisual({ project, launchRef, priority }) {
         aria-label={`${project.title}: see the château in miniature`}
       >
         <Image
-          src={project.image}
-          width={project.width}
-          height={project.height}
-          alt={`${project.title} screenshot`}
-          sizes="(max-width: 760px) 100vw, 60vw"
-          priority={priority}
-          className={styles.shot}
-        />
-        <Image
           src={project.restImage}
           width={1500}
           height={1000}
-          alt="A miniature model of the château, its courtyard, gardens and vineyards"
+          alt="The wedding site's home page over a 3D model of the château and its valley"
           unoptimized
+          priority={priority}
           className={styles.rest}
-          style={{ left: `${(REST.cx - REST.w / 2) * 100}%`, top: `${REST.cy * 100}%`, width: `${REST.w * 100}%` }}
         />
+        <WeddingHero ref={cardHeroRef} className={styles.cardHero} />
       </a>
       <ShowcaseStage sc={sc} label={`${project.title}: the château in miniature`} action="Visit the site" closeLabel="Put the model back">
+        <div ref={clipRef} className={styles.clip}>
         {!ready && (
           // Until the model has loaded, its still stands in for it
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={project.restImage} alt="" className={styles.fallback} />
+          <img ref={fallbackRef} src={project.restImage} alt="" className={styles.fallback} style={sc.geo.current ? { left: `${sc.geo.current.crop.x}px`, top: `${sc.geo.current.crop.y}px`, width: `${sc.geo.current.crop.w}px`, height: `${sc.geo.current.crop.h}px` } : undefined} />
         )}
         <canvas
           ref={canvasRef}
@@ -233,6 +273,8 @@ export default function WeddingVisual({ project, launchRef, priority }) {
             if (!s.hitsChateau(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1)) e.stopPropagation()
           }}
         />
+        <WeddingHero ref={heroRef} className={styles.stageHero} />
+        </div>
       </ShowcaseStage>
       {launch && createPortal(
         <div className={showcase.launchLayer} aria-hidden="true">
