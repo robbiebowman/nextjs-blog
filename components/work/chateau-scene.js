@@ -29,7 +29,7 @@ const ESTATE = at(20, -10)
 export const VIEWS = {
   rest: { target: at(16, -14, 0), yaw: -16, pitch: 36, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
   hover: { target: at(16, -14, 0), yaw: -23, pitch: 33, dist: 3.6, hfov: 40, vmin: 0, vmax: 179, reveal: 0 },
-  focus: { target: at(3, 0, 32), yaw: -17, pitch: 9, dist: 2.75, hfov: 58, vmin: 34, vmax: 64, reveal: 1 },
+  focus: { target: at(3, 2, 12), yaw: -12, pitch: 10.5, dist: 1.6, hfov: 52, vmin: 32, vmax: 60, reveal: 1 },
   dive: { target: at(0, -3, 4), yaw: -4, pitch: 6, dist: 0.16, hfov: 62, vmin: 34, vmax: 64, reveal: 1 },
 }
 const KEYS = ['yaw', 'pitch', 'dist', 'hfov', 'vmin', 'vmax', 'reveal']
@@ -326,7 +326,7 @@ export function createChateau(canvas, { onReady } = {}) {
     camera.fov = Math.max(v.vmin, Math.min(v.vmax, vf))
     camera.aspect = aspect
     camera.near = Math.max(0.004, v.dist * 0.02)
-    camera.far = 400
+    camera.far = 900
     camera.updateProjectionMatrix()
     camera.lookAt(t)
     camera.updateMatrixWorld()
