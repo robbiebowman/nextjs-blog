@@ -102,6 +102,13 @@ function withFade(material, uniforms) {
         vec2 m = vec2(0.16, 0.16 * uRes.x / uRes.y) * 0.85;
         float edge = smoothstep(0.0, m.x, q.x) * smoothstep(0.0, m.x, 1.0 - q.x) * smoothstep(0.0, m.y, q.y) * smoothstep(0.0, m.y, 1.0 - q.y);
         fade *= mix(1.0, edge, uEdge);
+        #ifdef USE_FOG
+          // aerial perspective: past the estate everything, buildings and trees as
+          // much as the land, pales steadily into the haze (the fog alone leaves
+          // the middle distance too crisp)
+          float air = (1.0 - exp(-max(0.0, vFogDepth - 4.0) / 55.0)) * (1.0 - uEdge);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, air * 0.85);
+        #endif
         gl_FragColor = vec4(gl_FragColor.rgb * fade, fade);`
       )
   }
