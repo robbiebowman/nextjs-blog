@@ -53,3 +53,12 @@
     background-color: aqua;
     aspect-ratio: 1;
 }
+
+
+:global([data-theme='night']) .cellBox { border-color: rgba(255, 255, 255, 0.28); background-color: #1b2240; }
+:global([data-theme='night']) .innerLetter { color: var(--ink); }
+:global([data-theme='night']) .number { color: #6f7493; }
+:global([data-theme='night']) .blackBox { background-color: #05070f; }
+:global([data-theme='night']) .activeBox { background-color: #5b5424; }
+:global([data-theme='night']) .highlightedBox { background-color: #23456a; }
+:global([data-theme='night']) .blackBox .innerLetter { color: transparent; }

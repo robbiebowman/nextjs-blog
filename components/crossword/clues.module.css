@@ -46,3 +46,9 @@
     font-weight: 600;
     color: #AAA;
 }
+
+
+:global([data-theme='night']) .highlightRow { background-color: rgba(120, 170, 255, 0.16); }
+:global([data-theme='night']) .clueRow:hover { background-color: rgba(120, 170, 255, 0.12); }
+:global([data-theme='night']) .activeClueRow { background-color: rgba(230, 200, 70, 0.2); }
+:global([data-theme='night']) .number { color: #6f7493; }

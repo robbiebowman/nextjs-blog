@@ -111,3 +111,11 @@
   height: 16px;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.1));
 }
+
+
+:global([data-theme='night']) .headingXl { color: var(--ink-soft); }
+:global([data-theme='night']) .listItem { border-bottom-color: var(--rule); }
+:global([data-theme='night']) .lightText { color: var(--muted); }
+:global([data-theme='night']) .descriptionBox p { color: var(--muted); }
+:global([data-theme='night']) .storeButton { color: var(--ink); background-color: #1b2240; border-color: #2e3558; box-shadow: none; }
+:global([data-theme='night']) .storeButton:hover { background-color: #222a4d; border-color: #3a4370; }

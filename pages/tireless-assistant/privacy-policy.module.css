@@ -76,3 +76,13 @@
     color: rgb(34, 80, 4);
     padding: 0.2rem 0.4rem;
 }
+
+
+:global([data-theme='night']) .slackBotBox {
+  background-color: #1b2240;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+:global([data-theme='night']) .slackBotBox p { color: var(--ink-soft); }
+:global([data-theme='night']) .slackButton,
+:global([data-theme='night']) .slackButton:hover { color: var(--ink); background-color: #222a4d; border-color: #3a4370; box-shadow: none; }
+:global([data-theme='night']) .codeSpan { background-color: #23304a; color: #a6dc84; }

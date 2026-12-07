@@ -38,3 +38,9 @@
     user-select: none;
 
 }
+
+
+:global([data-theme='night']) .box { border-color: rgba(255, 255, 255, 0.12); }
+:global([data-theme='night']) .gBox { background-color: #5c9a56; }
+:global([data-theme='night']) .yBox { background-color: #b8a23f; }
+:global([data-theme='night']) .bBox { background-color: #3d4256; }

@@ -244,7 +244,7 @@ export default function OneShotWordleGame({
           </div>
 
           {!answerSet.has(puzzle.clue) && (
-            <p style={{ fontStyle: 'italic', fontSize: '0.9em', color: '#666', textAlign: 'center', marginTop: '1rem', marginBottom: '1rem' }}>
+            <p style={{ fontStyle: 'italic', fontSize: '0.9em', color: 'var(--muted)', textAlign: 'center', marginTop: '1rem', marginBottom: '1rem' }}>
               Even though the clue may be obscure, the answer is not
             </p>
           )}

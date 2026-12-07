@@ -24,3 +24,7 @@
 .selected {
 	color: rgb(44, 44, 44);
 }
+
+
+:global([data-theme='night']) .selectorBox { background: #1f2645; }
+:global([data-theme='night']) .selected { color: var(--ink); }

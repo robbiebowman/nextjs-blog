@@ -29,3 +29,15 @@
     border-width: 0.1rem  0.1rem 0 0.1rem;
     border-radius: 0.5rem 0.5rem 0 0;
 }
+
+
+:global([data-theme='night']) .gametypeBox { border-color: rgba(255, 255, 255, 0.14); }
+:global([data-theme='night']) .selectedTab a {
+  color: var(--ink);
+  background-color: var(--page-card);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+:global([data-theme='night']) .unselectedTab a {
+  color: rgba(236, 233, 244, 0.35);
+  border-color: rgba(255, 255, 255, 0.05);
+}

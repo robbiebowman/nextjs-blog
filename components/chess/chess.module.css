@@ -138,3 +138,6 @@
     opacity: 1;
     transition: width 3s linear;
 }
+
+
+:global([data-theme='night']) .dailyResultsLoadingBarHolder { border-color: rgba(255, 255, 255, 0.12); }
