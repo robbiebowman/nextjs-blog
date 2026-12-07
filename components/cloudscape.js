@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { drawSanta, NOSE, SANTA_FRAMES, SANTA_W } from './santa-sprite'
 
 /*
  * Flying through a vast field of daytime cumulus.
@@ -30,6 +31,17 @@ const SUN_DIR = [-0.7, 0.55, 0.3] // high, to the left and a little behind: lit 
 // from behind and their edges catch the light (and it is in view)
 const MOON_DIR = [0.34, 0.2, -1.0]
 const NIGHT_EASE = 1.1 // seconds to fade between day and night
+
+// In December, a few seconds in, Santa and his reindeer fly across the sky in
+// the distance: rising out of the cloud tops, arcing over and sinking back in
+// behind them.
+const SANTA_DELAY = 4.5 // seconds after load
+const SANTA_DIST = 170 // world units from the camera
+const SANTA_SIZE = [42, 10.5] // world units: the sprite's width and height
+const SANTA_RATE = 0.065 // radians of sky crossed per second
+const SANTA_ARC = [-0.045, 0.1] // elevation (radians) at the ends of his flight, and at its top
+const SANTA_FADE = 0.14 // fraction of the flight he takes to fade in, and out
+const santaSeason = () => new Date().getMonth() === 11
 
 // The flight path wanders sideways as it goes; the shader keeps a corridor
 // along it clear. Same formula in both places.
@@ -138,6 +150,14 @@ uniform sampler3D uShape;
 uniform sampler3D uDetail;
 uniform sampler2D uHistory;
 uniform vec3 uOffset;      // where in the noise the scene sits
+uniform sampler2D uSanta;  // Santa's sprite: animation frames stacked top to bottom
+uniform float uSantaOn;     // his opacity: he fades in and out, as well as hiding in cloud
+uniform vec3 uSantaC;      // centre of his sprite, and its unit axes, facing the camera
+uniform vec3 uSantaR;
+uniform vec3 uSantaU;
+uniform vec2 uSantaSize;
+uniform float uSantaFrame;
+uniform vec2 uSantaNose;   // Rudolph's nose, in sprite coordinates
 
 out vec4 outColor;
 
@@ -273,6 +293,37 @@ float viewDensity(float raw, vec3 p) {
 }
 float lightDensity(float raw) { return min(raw * 4.0, 1.0); }
 
+// Santa where this ray meets his sprite's plane: premultiplied colour and
+// coverage, already lit and hazed, plus Rudolph's glow at night. Returns the
+// distance along the ray, or -1 if it misses.
+float santa(vec3 ro, vec3 rd, vec3 hz, out vec4 sc, out vec3 glow) {
+  sc = vec4(0.0);
+  glow = vec3(0.0);
+  if (uSantaOn <= 0.0) return -1.0;
+  vec3 n = normalize(uSantaC - ro);
+  float den = dot(rd, n);
+  if (den < 0.2) return -1.0;
+  float ts = dot(uSantaC - ro, n) / den;
+  vec3 q = ro + rd * ts - uSantaC;
+  vec2 st = vec2(dot(q, uSantaR), dot(q, uSantaU)) / uSantaSize + 0.5;
+  // The glow spreads past the sprite's edge
+  vec2 dn = (st - uSantaNose) * uSantaSize;
+  float g = exp(-dot(dn, dn) * 1.6) + 0.2 * exp(-dot(dn, dn) * 0.15);
+  glow = vec3(1.0, 0.2, 0.14) * g * uNight * 1.3 * uSantaOn;
+  if (st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0) return glow.r > 0.002 ? ts : -1.0;
+  // Mip level from how many sprite texels land on a pixel
+  float px = uRes.y / (1.3 * ts);
+  float lod = log2(max(${SANTA_W}.0 / uSantaSize.x / px, 1.0));
+  vec2 tuv = vec2(st.x, (uSantaFrame + 1.0 - st.y) / ${SANTA_FRAMES}.0);
+  sc = textureLod(uSanta, tuv, lod) * uSantaOn;
+  // Lit by the sun, or by the moon (dim and blue); then the haze at his distance
+  vec3 lit = sc.rgb * mix(vec3(1.0, 0.97, 0.92), vec3(0.2, 0.24, 0.38), uNight);
+  float fog = 1.0 - exp(-ts * HAZE_DENSITY);
+  sc.rgb = mix(lit, hz * sc.a, fog);
+  glow *= 1.0 - fog * 0.6;
+  return ts;
+}
+
 float hg(float c, float g) {
   float g2 = g * g;
   return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
@@ -306,6 +357,11 @@ void main() {
   vec3 col = vec3(0.0);
   float T = 1.0;
 
+  // Santa is laid in at his depth: cloud nearer than him hides him, cloud beyond doesn't
+  vec4 sc;
+  vec3 glow;
+  float ts = santa(ro, rd, hz, sc, glow);
+
   // March from the eye to where the ray leaves the layer, or the haze swallows it
   float t = 0.0;
   float tEnd = min(rd.y > 0.0 ? (TOP - ro.y) / max(rd.y, 1e-4) : (BASE - ro.y) / min(rd.y, -1e-4), MAX_T);
@@ -317,6 +373,11 @@ void main() {
   float tFine = 0.0; // never back up past ground already marched finely
 
   for (int i = 0; i < 260; i++) {
+    if (ts > 0.0 && t >= ts) {
+      col += T * (sc.rgb + glow); // the nose glows in front of him, lighting his face
+      T *= 1.0 - sc.a;
+      ts = -1.0;
+    }
     if (t > tEnd || T < 0.01) break;
     float dt = clamp(0.05 + t * 0.009, 0.2, 3.5);
     vec3 p = ro + rd * t;
@@ -367,6 +428,11 @@ void main() {
       fine = false;
     }
     t += dt;
+  }
+
+  if (ts > 0.0) {
+    col += T * (sc.rgb + glow); // the nose glows in front of him, lighting his face
+    T *= 1.0 - sc.a;
   }
 
   // Whatever the march didn't reach is haze too, if it was far enough
@@ -502,6 +568,8 @@ export default function Cloudscape({ className }) {
       res: U('uRes'), time: U('uTime'), frame: U('uFrame'), camPos: U('uCamPos'), camMat: U('uCamMat'),
       reveal: U('uReveal'),
       blend: U('uBlend'), sunDir: U('uSunDir'), night: U('uNight'),
+      santaOn: U('uSantaOn'), santaC: U('uSantaC'), santaR: U('uSantaR'), santaU: U('uSantaU'),
+      santaFrame: U('uSantaFrame'), santaNose: U('uSantaNose'),
     }
     gl.uniform1i(U('uShape'), 0)
     gl.uniform1i(U('uDetail'), 1)
@@ -514,6 +582,27 @@ export default function Cloudscape({ className }) {
     gl.bindTexture(gl.TEXTURE_3D, shapeTex)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_3D, detailTex)
+    gl.uniform1i(U('uSanta'), 4)
+    gl.uniform2f(U('uSantaSize'), ...SANTA_SIZE)
+    gl.uniform1f(u.santaOn, 0)
+
+    // Santa's sprite, drawn and uploaded only when he is coming
+    const reduceMotionNow = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let santaTex = null
+    if (santaSeason() && !reduceMotionNow) {
+      santaTex = gl.createTexture()
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, santaTex)
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawSanta())
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+      gl.generateMipmap(gl.TEXTURE_2D)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    }
+
     gl.useProgram(blit)
     gl.uniform1i(gl.getUniformLocation(blit, 'uSrc'), 3)
 
@@ -523,6 +612,8 @@ export default function Cloudscape({ className }) {
     let cur = 0
     let history = false
     const sizeTargets = (w, h) => {
+      // A unit no sampler reads, so the frames being resized never sit on Santa's
+      gl.activeTexture(gl.TEXTURE5)
       for (const tg of targets) {
         gl.bindTexture(gl.TEXTURE_2D, tg.tex)
         gl.texImage2D(gl.TEXTURE_2D, 0, half ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null)
@@ -582,6 +673,10 @@ export default function Cloudscape({ className }) {
     let frameAvg = 16
     let slow = 0
     let frame = 0
+    // Santa flies along a heading that follows the camera's only slowly, so he
+    // drifts across the view as the camera turns rather than turning with it
+    let santaYaw = null
+    let santaDone = !santaTex
 
     const draw = (now, advance = true) => {
       if (needsResize) { needsResize = false; resize() }
@@ -618,6 +713,43 @@ export default function Cloudscape({ className }) {
       // Keep about 60ms of history, so slow frames don't smear as the camera moves
       const keep = !history ? 0 : advance ? Math.min(0.82, Math.exp(-Math.max(frameMs, 1) / 60)) : 0.85
       gl.uniform1f(u.blend, keep)
+
+      if (!santaDone && t > SANTA_DELAY) {
+        if (santaYaw === null) santaYaw = yaw
+        if (advance) santaYaw += (yaw - santaYaw) * Math.min(1, Math.min(frameMs, 100) / 4000)
+        // His arc spans most of the view (wider than a narrow phone screen)
+        const halfView = Math.atan((0.5 * canvas.width) / canvas.height / 1.3)
+        const span = Math.max(halfView * 0.85, 0.35)
+        const theta = -span + (t - SANTA_DELAY) * SANTA_RATE
+        const k = (theta + span) / (2 * span) // 0..1 along the flight
+        if (k >= 1) santaDone = true
+        {
+          // A parabola in elevation: up out of the cloud tops, over, and back down
+          const x = 2 * k - 1
+          const el = SANTA_ARC[0] + (SANTA_ARC[1] - SANTA_ARC[0]) * (1 - x * x) + 0.004 * Math.sin(t * 1.7)
+          // ...tilting nose up as he climbs and nose down as he sinks
+          const tilt = Math.atan(((SANTA_ARC[1] - SANTA_ARC[0]) * -2 * x) / span) * 0.8
+          const fh = [Math.sin(santaYaw), 0, -Math.cos(santaYaw)]
+          const rh = [Math.cos(santaYaw), 0, Math.sin(santaYaw)]
+          const ce = Math.cos(el)
+          const d = [0, 1, 2].map((i) => ce * (Math.cos(theta) * fh[i] + Math.sin(theta) * rh[i]) + (i === 1 ? Math.sin(el) : 0))
+          const R0 = norm([-d[2], 0, d[0]])
+          const U0 = [R0[1] * d[2] - R0[2] * d[1], R0[2] * d[0] - R0[0] * d[2], R0[0] * d[1] - R0[1] * d[0]]
+          const ct = Math.cos(tilt), st = Math.sin(tilt)
+          const R = R0.map((v, i) => v * ct + U0[i] * st)
+          const Uv = U0.map((v, i) => v * ct - R0[i] * st)
+          const C = camPos.map((c, i) => c + d[i] * SANTA_DIST)
+          const fade = Math.min(1, k / SANTA_FADE, (1 - k) / SANTA_FADE)
+          const opacity = fade * fade * (3 - 2 * fade)
+          gl.uniform1f(u.santaOn, santaDone ? 0 : opacity)
+          gl.uniform3f(u.santaC, ...C)
+          gl.uniform3f(u.santaR, ...R)
+          gl.uniform3f(u.santaU, ...Uv)
+          const sf = Math.floor(t * 7) % SANTA_FRAMES
+          gl.uniform1f(u.santaFrame, sf)
+          gl.uniform2f(u.santaNose, NOSE[sf].x, 1 - NOSE[sf].y)
+        }
+      }
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       history = true
 
@@ -677,6 +809,7 @@ export default function Cloudscape({ className }) {
       themeWatch.disconnect()
       gl.deleteTexture(shapeTex)
       gl.deleteTexture(detailTex)
+      if (santaTex) gl.deleteTexture(santaTex)
       for (const tg of targets) { gl.deleteTexture(tg.tex); gl.deleteFramebuffer(tg.fbo) }
       gl.deleteBuffer(buf)
       gl.deleteVertexArray(vao)

@@ -171,6 +171,16 @@ function SmallList({ items }) {
   )
 }
 
+// Glide down to the work rather than jumping (straight there if motion is reduced)
+function scrollToWork(e) {
+  const target = document.getElementById('work')
+  if (!target) return
+  e.preventDefault()
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
+  history.replaceState(null, '', '#work')
+}
+
 export default function Home() {
   return (
     <Layout home>
@@ -185,10 +195,10 @@ export default function Home() {
         <div className={styles.heroInner}>
           <h1 className={styles.headline}>
             Conductor of robot{' '}<br className={styles.wideBreak} />
-            minds.
+            minds
           </h1>
-          <a href="#work" className={styles.scrollCue}>
-            See the work
+          <a href="#work" className={styles.scrollCue} onClick={scrollToWork}>
+            See work
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <path d="M7 2v10M3 8l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
