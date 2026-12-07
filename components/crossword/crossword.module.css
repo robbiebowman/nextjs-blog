@@ -57,3 +57,6 @@
 .successText {
     margin:auto;
 }
+
+
+:global([data-theme='night']) .successBox { color: #c9f2c5; background-color: #1f4a22; }

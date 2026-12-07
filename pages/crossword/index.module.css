@@ -197,3 +197,12 @@
 .shareIcon {
     margin-right: 0.5rem;
 }
+
+
+:global([data-theme='night']) .successBox { color: #c9f2c5; background-color: #1f4a22; }
+:global([data-theme='night']) .cluesArea { background-color: #1b2240; box-shadow: none; }
+:global([data-theme='night']) .cluesArea h2 { color: var(--ink); }
+:global([data-theme='night']) .clueInput label { color: var(--ink-soft); }
+:global([data-theme='night']) .clueInput input { color: var(--ink); background-color: #141a2f; border-color: #2e3558; }
+:global([data-theme='night']) .clueInput input:focus { border-color: #6f9bff; box-shadow: 0 0 0 2px rgba(111, 155, 255, 0.25); }
+:global([data-theme='night']) .emptyClue input { background-color: #3b3418; border-color: #5b5424; }

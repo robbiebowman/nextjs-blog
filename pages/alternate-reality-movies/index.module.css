@@ -144,3 +144,21 @@
     border:#0056b3 1px solid;
     background-color: #fbfdff;
 }
+
+
+:global([data-theme='night']) .mainBox h1 { color: var(--ink); }
+:global([data-theme='night']) .mainBox h2 { color: var(--muted); }
+:global([data-theme='night']) .infoIcon,
+:global([data-theme='night']) .closeButton { color: var(--muted); }
+:global([data-theme='night']) .infoPopup {
+  background-color: #1b2240;
+  color: var(--ink);
+  border-color: #2e3558;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+:global([data-theme='night']) .successBox { color: #c9f2c5; background-color: #1f4a22; }
+:global([data-theme='night']) .hint { color: var(--ink); border-color: #2e3558; background-color: #1b2240; }
+:global([data-theme='night']) .hintButton { background-color: #3d64a8; }
+:global([data-theme='night']) .hintButton:hover { background-color: #4b76c2; }
+:global([data-theme='night']) .hintButton:disabled { background-color: #3a3f55; }
+:global([data-theme='night']) .todayPuzzleLink { background-color: #1b2240; border-color: #4b76c2; }

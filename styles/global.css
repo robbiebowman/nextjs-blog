@@ -28,7 +28,7 @@
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-rule: rgba(255, 255, 255, 0.1);
   --glass-shadow: 0 18px 50px -20px rgba(0, 0, 0, 0.6);
-  --page-card: #ffffff;
+  --page-card: #141a2f;
   --link: #9db4ff;
   color-scheme: dark;
 }
@@ -83,4 +83,42 @@ img {
 :root {
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 210 40% 98%;
+}
+/* Bootstrap 4 (from the CDN) only knows day: give its pieces the night palette */
+[data-theme='night'] .btn-dark {
+  color: #ece9f4;
+  background-color: #070914;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+[data-theme='night'] .btn-dark:hover:not(:disabled) {
+  background-color: #000;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+[data-theme='night'] .btn-light {
+  color: #161616;
+  background-color: #e9e7f0;
+  border-color: #e9e7f0;
+}
+[data-theme='night'] .btn-light:hover:not(:disabled) {
+  background-color: #fff;
+  border-color: #fff;
+}
+[data-theme='night'] .btn-outline-secondary,
+[data-theme='night'] .btn-outline-dark {
+  color: var(--ink-soft);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+[data-theme='night'] .form-control {
+  color: var(--ink);
+  background-color: #1b2240;
+  border-color: #2e3558;
+}
+[data-theme='night'] .form-control::placeholder {
+  color: var(--muted);
+}
+[data-theme='night'] .text-muted {
+  color: var(--muted) !important;
+}
+[data-theme='night'] .alert {
+  border-color: rgba(255, 255, 255, 0.12);
 }

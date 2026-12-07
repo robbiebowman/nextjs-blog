@@ -97,3 +97,12 @@
     font-weight: 500;
     color: rgb(65, 65, 65);
 }
+
+
+:global([data-theme='night']) .stormResultsBox { background: rgba(27, 34, 64, 0.94); box-shadow: 0 20px 80px rgba(0, 0, 0, 0.7); }
+:global([data-theme='night']) .resultRow { border-bottom-color: rgba(0, 0, 0, 0.35); border-top-color: rgba(255, 255, 255, 0.06); }
+:global([data-theme='night']) .correctGuess { color: #4cc860; }
+:global([data-theme='night']) .wrongGuess { color: #ff6b5e; }
+:global([data-theme='night']) .stockfishFavoursWhite { color: #161616; }
+:global([data-theme='night']) .stockfishFavoursBlack { border-color: rgba(255, 255, 255, 0.25); background-color: #070914; }
+:global([data-theme='night']) .recordsCount { color: var(--ink-soft); }

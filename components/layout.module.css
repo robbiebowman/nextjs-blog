@@ -117,13 +117,8 @@
     flex: 1;
 }
 
-/* Game and project pages keep a centred white sheet, in day colours even at night */
+/* Game and project pages sit on a centred sheet: white by day, deep navy by night */
 .pageMain {
-    --ink: #161616;
-    --ink-soft: #4a4a4a;
-    --muted: #6b6b6b;
-    --rule: #e2dfd7;
-    --link: #2456d6;
     flex: 1;
     width: calc(100% - 2rem);
     max-width: 45rem;
@@ -133,6 +128,11 @@
     background: var(--page-card);
     border: 1px solid var(--rule);
     border-radius: 1rem;
+}
+
+:global([data-theme='night']) .pageMain {
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow: 0 30px 80px -40px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .footer {

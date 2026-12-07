@@ -86,3 +86,9 @@
     font-weight: bold;
     color:rgb(247, 92, 3)
 }
+
+
+:global([data-theme='night']) .feedbackBox { background-color: #1b2240; }
+:global([data-theme='night']) .correctAnswer { color: #4cc860; }
+:global([data-theme='night']) .incorrectAnswer { color: #ff6b5e; }
+:global([data-theme='night']) .expandCopyFenBox span { color: rgba(255, 255, 255, 0.4); }

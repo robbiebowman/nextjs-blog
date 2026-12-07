@@ -23,3 +23,6 @@
     font-weight: 400;
     font-size: larger;
 }
+
+
+:global([data-theme='night']) .container { border-color: rgba(255, 255, 255, 0.15); }

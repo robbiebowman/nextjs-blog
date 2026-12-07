@@ -14,3 +14,7 @@
 .successTitle {
     background-color: rgb(244, 255, 245);
 }
+
+
+:global([data-theme='night']) .newTitle { border-color: #2e3558; background-color: #1b2240; box-shadow: none; }
+:global([data-theme='night']) .successTitle { background-color: #17301f; border-color: #2c4a2e; }

@@ -543,3 +543,41 @@
     animation: none;
   }
 }
+
+/* Night */
+:global([data-theme='night']) .game {
+  --ink: #ece9f4;
+  --muted: #9a98ad;
+  --line: #2b3152;
+  --surface: #1a2038;
+  --green: #5c9a56;
+  --yellow: #b8a23f;
+  --gray: #3d4256;
+  --red: #e07a6e;
+}
+:global([data-theme='night']) .monthNavigator button,
+:global([data-theme='night']) .calendarDay,
+:global([data-theme='night']) .answerRow input {
+  background: #1b2240;
+}
+:global([data-theme='night']) .calendarDay:hover:not(:disabled) {
+  background: rgba(92, 154, 86, 0.18);
+  border-color: rgba(92, 154, 86, 0.55);
+}
+:global([data-theme='night']) .calendarDay:disabled { color: #464b63; }
+:global([data-theme='night']) .uniqueBadge { background: rgba(92, 154, 86, 0.2); color: #9fd39a; }
+:global([data-theme='night']) .answerRow button { color: #141a2f; }
+:global([data-theme='night']) .answerRow button:hover:not(:disabled) { background: #fff; }
+:global([data-theme='night']) .successScreen {
+  background: linear-gradient(145deg, #18291f, #12221a);
+  border-color: #2c4a2e;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+:global([data-theme='night']) .successHeading p,
+:global([data-theme='night']) .successNote { color: #9fd39a; }
+:global([data-theme='night']) .solvedTile { border-color: #4c8447; }
+:global([data-theme='night']) .monthNavigator button:focus-visible,
+:global([data-theme='night']) .calendarDay:focus-visible,
+:global([data-theme='night']) .todayButton:focus-visible,
+:global([data-theme='night']) .answerRow input:focus-visible,
+:global([data-theme='night']) .answerRow button:focus-visible { outline-color: #7aa7ff; }
