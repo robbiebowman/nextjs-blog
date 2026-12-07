@@ -7,9 +7,9 @@
 export const SANTA_W = 1024
 export const SANTA_H = 256
 export const SANTA_FRAMES = 4
-// Where Rudolph's nose sits in a frame, as a fraction of its width and height
-// (from the top), so the sky can light a glow round it at night
-export const NOSE = { x: 0, y: 0 }
+// Where Rudolph's nose sits in each frame, as a fraction of the frame's width
+// and height (from the top), so the sky can light a glow round it at night
+export const NOSE = []
 
 const BODY = '#7b5236'
 const BELLY = '#a77a52'
@@ -321,13 +321,12 @@ export function drawSanta() {
       const q = (p + i * 0.17) % 1
       if (!rudolph) reindeer(c, TEAM[i] + 14, yAt(TEAM[i]) + bob(i) - 9, (q + 0.35) % 1, { far: true })
       reindeer(c, TEAM[i], yAt(TEAM[i]) + bob(i), q, { rudolph })
-      if (rudolph && f === 0) {
+      if (rudolph) {
         // Measure where the nose lands (same transform as in reindeer())
         const a = -0.06 + 0.05 * Math.sin(q * Math.PI * 2)
         const nx = TEAM[i] + 68 * Math.cos(a) + 30 * Math.sin(a)
         const ny = yAt(TEAM[i]) + bob(i) + 68 * Math.sin(a) - 30 * Math.cos(a)
-        NOSE.x = nx / SANTA_W
-        NOSE.y = ny / SANTA_H
+        NOSE[f] = { x: nx / SANTA_W, y: ny / SANTA_H }
       }
     }
     sleigh(c, SLEIGH_X, yAt(SLEIGH_X), p)

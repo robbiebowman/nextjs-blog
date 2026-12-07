@@ -33,20 +33,15 @@ const MOON_DIR = [0.34, 0.2, -1.0]
 const NIGHT_EASE = 1.1 // seconds to fade between day and night
 
 // In December, a few seconds in, Santa and his reindeer fly across the sky in
-// the distance, between the clouds. (Add ?santa to the address to see him in
-// any month.)
+// the distance: rising out of the cloud tops, arcing over and sinking back in
+// behind them.
 const SANTA_DELAY = 4.5 // seconds after load
-const SANTA_DIST = 110 // world units from the camera
+const SANTA_DIST = 170 // world units from the camera
 const SANTA_SIZE = [42, 10.5] // world units: the sprite's width and height
-const SANTA_RATE = 0.095 // radians of sky crossed per second
-const SANTA_RISE = [0.075, 0.13] // elevation (radians) as he enters and leaves
-const santaSeason = () => {
-  try {
-    return new Date().getMonth() === 11 || new URLSearchParams(window.location.search).has('santa')
-  } catch (e) {
-    return false
-  }
-}
+const SANTA_RATE = 0.065 // radians of sky crossed per second
+const SANTA_ARC = [-0.045, 0.1] // elevation (radians) at the ends of his flight, and at its top
+const SANTA_FADE = 0.14 // fraction of the flight he takes to fade in, and out
+const santaSeason = () => new Date().getMonth() === 11
 
 // The flight path wanders sideways as it goes; the shader keeps a corridor
 // along it clear. Same formula in both places.
@@ -156,7 +151,7 @@ uniform sampler3D uDetail;
 uniform sampler2D uHistory;
 uniform vec3 uOffset;      // where in the noise the scene sits
 uniform sampler2D uSanta;  // Santa's sprite: animation frames stacked top to bottom
-uniform float uSantaOn;
+uniform float uSantaOn;     // his opacity: he fades in and out, as well as hiding in cloud
 uniform vec3 uSantaC;      // centre of his sprite, and its unit axes, facing the camera
 uniform vec3 uSantaR;
 uniform vec3 uSantaU;
@@ -304,7 +299,7 @@ float lightDensity(float raw) { return min(raw * 4.0, 1.0); }
 float santa(vec3 ro, vec3 rd, vec3 hz, out vec4 sc, out vec3 glow) {
   sc = vec4(0.0);
   glow = vec3(0.0);
-  if (uSantaOn < 0.5) return -1.0;
+  if (uSantaOn <= 0.0) return -1.0;
   vec3 n = normalize(uSantaC - ro);
   float den = dot(rd, n);
   if (den < 0.2) return -1.0;
@@ -314,13 +309,13 @@ float santa(vec3 ro, vec3 rd, vec3 hz, out vec4 sc, out vec3 glow) {
   // The glow spreads past the sprite's edge
   vec2 dn = (st - uSantaNose) * uSantaSize;
   float g = exp(-dot(dn, dn) * 1.6) + 0.2 * exp(-dot(dn, dn) * 0.15);
-  glow = vec3(1.0, 0.2, 0.14) * g * uNight * 1.3;
+  glow = vec3(1.0, 0.2, 0.14) * g * uNight * 1.3 * uSantaOn;
   if (st.x < 0.0 || st.x > 1.0 || st.y < 0.0 || st.y > 1.0) return glow.r > 0.002 ? ts : -1.0;
   // Mip level from how many sprite texels land on a pixel
   float px = uRes.y / (1.3 * ts);
   float lod = log2(max(${SANTA_W}.0 / uSantaSize.x / px, 1.0));
   vec2 tuv = vec2(st.x, (uSantaFrame + 1.0 - st.y) / ${SANTA_FRAMES}.0);
-  sc = textureLod(uSanta, tuv, lod);
+  sc = textureLod(uSanta, tuv, lod) * uSantaOn;
   // Lit by the sun, or by the moon (dim and blue); then the haze at his distance
   vec3 lit = sc.rgb * mix(vec3(1.0, 0.97, 0.92), vec3(0.2, 0.24, 0.38), uNight);
   float fog = 1.0 - exp(-ts * HAZE_DENSITY);
@@ -379,7 +374,7 @@ void main() {
 
   for (int i = 0; i < 260; i++) {
     if (ts > 0.0 && t >= ts) {
-      col += T * (sc.rgb + glow * (1.0 - sc.a));
+      col += T * (sc.rgb + glow); // the nose glows in front of him, lighting his face
       T *= 1.0 - sc.a;
       ts = -1.0;
     }
@@ -436,7 +431,7 @@ void main() {
   }
 
   if (ts > 0.0) {
-    col += T * (sc.rgb + glow * (1.0 - sc.a));
+    col += T * (sc.rgb + glow); // the nose glows in front of him, lighting his face
     T *= 1.0 - sc.a;
   }
 
@@ -574,7 +569,7 @@ export default function Cloudscape({ className }) {
       reveal: U('uReveal'),
       blend: U('uBlend'), sunDir: U('uSunDir'), night: U('uNight'),
       santaOn: U('uSantaOn'), santaC: U('uSantaC'), santaR: U('uSantaR'), santaU: U('uSantaU'),
-      santaFrame: U('uSantaFrame'),
+      santaFrame: U('uSantaFrame'), santaNose: U('uSantaNose'),
     }
     gl.uniform1i(U('uShape'), 0)
     gl.uniform1i(U('uDetail'), 1)
@@ -606,7 +601,6 @@ export default function Cloudscape({ className }) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-      gl.uniform2f(U('uSantaNose'), NOSE.x, 1 - NOSE.y)
     }
 
     gl.useProgram(blit)
@@ -723,27 +717,37 @@ export default function Cloudscape({ className }) {
       if (!santaDone && t > SANTA_DELAY) {
         if (santaYaw === null) santaYaw = yaw
         if (advance) santaYaw += (yaw - santaYaw) * Math.min(1, Math.min(frameMs, 100) / 4000)
+        // His arc spans most of the view (wider than a narrow phone screen)
         const halfView = Math.atan((0.5 * canvas.width) / canvas.height / 1.3)
-        const halfSanta = Math.atan(SANTA_SIZE[0] / 2 / SANTA_DIST)
-        const from = -(halfView + halfSanta + 0.03)
-        const theta = from + (t - SANTA_DELAY) * SANTA_RATE
-        const k = (theta - from) / (-2 * from)
-        if (k > 1) {
-          santaDone = true
-          gl.uniform1f(u.santaOn, 0)
-        } else {
-          const el = SANTA_RISE[0] + (SANTA_RISE[1] - SANTA_RISE[0]) * k + 0.006 * Math.sin(t * 1.7)
+        const span = Math.max(halfView * 0.85, 0.35)
+        const theta = -span + (t - SANTA_DELAY) * SANTA_RATE
+        const k = (theta + span) / (2 * span) // 0..1 along the flight
+        if (k >= 1) santaDone = true
+        {
+          // A parabola in elevation: up out of the cloud tops, over, and back down
+          const x = 2 * k - 1
+          const el = SANTA_ARC[0] + (SANTA_ARC[1] - SANTA_ARC[0]) * (1 - x * x) + 0.004 * Math.sin(t * 1.7)
+          // ...tilting nose up as he climbs and nose down as he sinks
+          const tilt = Math.atan(((SANTA_ARC[1] - SANTA_ARC[0]) * -2 * x) / span) * 0.8
           const fh = [Math.sin(santaYaw), 0, -Math.cos(santaYaw)]
           const rh = [Math.cos(santaYaw), 0, Math.sin(santaYaw)]
           const ce = Math.cos(el)
           const d = [0, 1, 2].map((i) => ce * (Math.cos(theta) * fh[i] + Math.sin(theta) * rh[i]) + (i === 1 ? Math.sin(el) : 0))
-          const R = norm([-d[2], 0, d[0]])
-          const Uv = [R[1] * d[2] - R[2] * d[1], R[2] * d[0] - R[0] * d[2], R[0] * d[1] - R[1] * d[0]]
-          gl.uniform1f(u.santaOn, 1)
-          gl.uniform3f(u.santaC, ...camPos.map((c, i) => c + d[i] * SANTA_DIST))
+          const R0 = norm([-d[2], 0, d[0]])
+          const U0 = [R0[1] * d[2] - R0[2] * d[1], R0[2] * d[0] - R0[0] * d[2], R0[0] * d[1] - R0[1] * d[0]]
+          const ct = Math.cos(tilt), st = Math.sin(tilt)
+          const R = R0.map((v, i) => v * ct + U0[i] * st)
+          const Uv = U0.map((v, i) => v * ct - R0[i] * st)
+          const C = camPos.map((c, i) => c + d[i] * SANTA_DIST)
+          const fade = Math.min(1, k / SANTA_FADE, (1 - k) / SANTA_FADE)
+          const opacity = fade * fade * (3 - 2 * fade)
+          gl.uniform1f(u.santaOn, santaDone ? 0 : opacity)
+          gl.uniform3f(u.santaC, ...C)
           gl.uniform3f(u.santaR, ...R)
           gl.uniform3f(u.santaU, ...Uv)
-          gl.uniform1f(u.santaFrame, Math.floor(t * 7) % SANTA_FRAMES)
+          const sf = Math.floor(t * 7) % SANTA_FRAMES
+          gl.uniform1f(u.santaFrame, sf)
+          gl.uniform2f(u.santaNose, NOSE[sf].x, 1 - NOSE[sf].y)
         }
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3)
