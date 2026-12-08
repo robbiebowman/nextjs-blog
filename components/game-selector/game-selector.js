@@ -45,3 +45,15 @@ export function CrosswordGameSelector({
         selectedTitle
     })
 }
+
+export function TwentyQuestionsSelector({
+    selectedTitle
+}) {
+    return GameSelector({
+        tabs: [
+            { title: "Daily", link: "/twenty-questions" },
+            { title: "Unlimited", link: "/twenty-questions/unlimited" },
+        ],
+        selectedTitle
+    })
+}
