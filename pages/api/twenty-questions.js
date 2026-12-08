@@ -1,5 +1,5 @@
 import { randomThing } from '../../lib/twenty-questions-things'
-import { ask, KINDS, MAX_QUESTION_LENGTH, MAX_QUESTIONS, openingAnswer, seal, unseal } from '../../lib/twenty-questions'
+import { ask, KINDS, MAX_QUESTION_LENGTH, openingAnswer, seal, unseal } from '../../lib/twenty-questions'
 import { suggest } from '../../lib/twenty-questions-hints'
 import { dailyThing, puzzleNumber } from '../../lib/twenty-questions-daily'
 import { CLUES } from '../../lib/twenty-questions-clues'
@@ -21,7 +21,7 @@ function playableDate(iso) {
 // POST { action: 'new', daily: '2026-12-08' }  → { token, kind, number }  (that day's puzzle)
 // POST { action: 'ask', token, question }      → { answer, guessed, close, open, thing? }
 // POST { action: 'reveal', token }             → { thing }
-// POST { action: 'clue', token }               → { clue }  (a cryptic one, for the last guess)
+// POST { action: 'clue', token }               → { clue }  (a cryptic one, once into overtime)
 // POST { action: 'hint', kind, turns }         → { question }  (no token: it never sees the secret)
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     }
 
     if (action === 'hint') {
-      if (!KINDS.includes(kind) || !Array.isArray(turns) || turns.length >= MAX_QUESTIONS) {
+      if (!KINDS.includes(kind) || !Array.isArray(turns) || turns.length > 200) {
         return res.status(400).json({ error: 'No clue for that game.' })
       }
       const history = turns.map((t) => ({

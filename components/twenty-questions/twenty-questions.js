@@ -27,9 +27,9 @@ const prettyDate = (iso) => {
 
 function readStats() {
   try {
-    return { played: 0, won: 0, streak: 0, best: 0, last: null, ...JSON.parse(localStorage.getItem(STATS)) }
+    return { played: 0, won: 0, within: 0, streak: 0, best: 0, last: null, ...JSON.parse(localStorage.getItem(STATS)) }
   } catch {
-    return { played: 0, won: 0, streak: 0, best: 0, last: null }
+    return { played: 0, won: 0, within: 0, streak: 0, best: 0, last: null }
   }
 }
 
@@ -42,6 +42,7 @@ function recordDaily(game) {
   const next = {
     played: stats.played + 1,
     won: stats.won + (won ? 1 : 0),
+    within: (stats.within || 0) + (won && game.turns.length <= MAX ? 1 : 0),
     streak,
     best: Math.max(stats.best, streak),
     last: game.date,
@@ -50,20 +51,27 @@ function recordDaily(game) {
   return next
 }
 
-// For showing off: how it went, in a line and a row of squares
+// For showing off: how it went, in a line and rows of squares
 function shareText(game) {
-  const squares = game.turns
-    .map((t) => (t.final ? '🧩' : '') + (t.won ? '✅' : t.final ? '❌' : t.choice ? '🟦' : t.answer === 'Yes' || t.answer === 'Usually' ? '🟩' : t.answer === 'Sometimes' ? '🟨' : '🟥'))
-    .join('')
+  const marks = game.turns.map((t) =>
+    t.won ? '✅' : t.choice ? '🟦' : t.answer === 'Yes' || t.answer === 'Usually' ? '🟩' : t.answer === 'Sometimes' ? '🟨' : '🟥'
+  )
+  // Rows of five, but a lone square at the end joins the row before it
+  const rows = []
+  for (let i = 0; i < marks.length; i += 5) rows.push(marks.slice(i, i + 5))
+  if (rows.length > 1 && rows[rows.length - 1].length === 1) rows[rows.length - 2].push(...rows.pop())
+  const lines = rows.map((r) => r.join(''))
   const n = game.turns.length
   const brag =
     game.status === 'won'
-      ? game.withClue
-        ? 'Got it with the cryptic clue 🧩'
-        : n === 1 ? 'Got it in ONE 🤯' : n <= 5 ? `Got it in ${n} 🤯` : n <= 10 ? `Got it in ${n} 🎯` : `Got it in ${n} 😅`
-      : game.status === 'lost' ? 'Stumped 🤔' : 'Gave up 🏳️'
+      ? n === 1 ? 'Got it in ONE 🤯'
+        : n <= 5 ? `Got it in ${n} 🤯`
+        : n <= 12 ? `Got it in ${n} 🎯`
+        : n <= MAX ? `Got it in ${n} 😅`
+        : `Got it in ${n} · overtime${game.clue ? ' 🧩' : ''}`
+      : `Gave up after ${n} 🏳️`
   const suggestions = game.hints ? ` · ${'💡'.repeat(game.hints)}` : ''
-  return `Twenty Questions #${game.number}\n${brag}${suggestions}\n${squares}\n${location.origin}/twenty-questions`
+  return `Twenty Questions #${game.number}\n${brag}${suggestions}\n${lines.join('\n')}\n${location.origin}/twenty-questions`
 }
 
 async function call(body) {
@@ -79,9 +87,9 @@ async function call(body) {
 
 export default function TwentyQuestions({ mode = 'unlimited' }) {
   const daily = mode === 'daily'
-  // game: { token, kind, turns: [{ q, answer, close, final? }], thing?, hints?,
-  //         status: 'playing'|'clue'|'won'|'lost'|'gaveup' ('clue': twenty used, one last guess with a cryptic clue),
-  //         and for a daily game: date, number, clue?, withClue? }
+  // game: { token, kind, turns: [{ q, answer, close }], status: 'playing'|'won'|'gaveup', thing?, hints?,
+  //         and for a daily game: date, number, and clue (fetched once twenty questions are used) }
+  // Twenty is the target, not a wall: after it the game goes on into overtime
   const [game, setGame] = useState(null)
   const [question, setQuestion] = useState('')
   const [pending, setPending] = useState(null)
@@ -92,8 +100,8 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
   const input = useRef(null)
 
   const used = game ? game.turns.length : 0
-  const lastGuess = game?.status === 'clue'
-  const over = game && game.status !== 'playing' && !lastGuess
+  const over = game && game.status !== 'playing'
+  const overtime = used >= MAX
   const hintsLeft = game ? HINTS - (game.hints || 0) : 0
 
   async function newGame() {
@@ -169,13 +177,10 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
       }
       setQuestion('')
       setGame((g) => {
-        const final = g.status === 'clue'
-        const answer = r.guessed && !r.choice ? 'Yes' : final ? 'No' : r.answer
-        const turns = [...g.turns, { q, answer, choice: !!r.choice && !final, close: r.close, won: r.guessed, final }]
-        if (r.guessed) return { ...g, turns, status: 'won', thing: r.thing, withClue: final }
-        if (final) return { ...g, turns, status: 'lost' }
-        // Twenty gone: a daily game gets its cryptic clue and one last guess
-        return { ...g, turns, status: turns.length < MAX ? 'playing' : daily ? 'clue' : 'lost' }
+        const answer = r.guessed && !r.choice ? 'Yes' : r.answer
+        const turns = [...g.turns, { q, answer, choice: !!r.choice, close: r.close, won: r.guessed }]
+        if (r.guessed) return { ...g, turns, status: 'won', thing: r.thing }
+        return { ...g, turns }
       })
     } catch (e) {
       setError(e.message)
@@ -184,17 +189,17 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
     }
   }
 
-  // Down to the last guess: fetch the cryptic clue
+  // Into overtime on a daily puzzle: out comes the cryptic clue
   useEffect(() => {
-    if (!lastGuess || game.clue !== undefined) return
+    if (!daily || !overtime || over || game.clue !== undefined) return
     call({ action: 'clue', token: game.token })
-      .then(({ clue }) => setGame((g) => (clue ? { ...g, clue } : { ...g, clue: null, status: 'lost' })))
+      .then(({ clue }) => setGame((g) => ({ ...g, clue: clue || null })))
       .catch((e) => setError(e.message))
-  }, [lastGuess, game?.clue])
+  }, [daily, overtime, over, game?.clue])
 
   // Out of questions or given up: find out what it was
   useEffect(() => {
-    if (!game || game.thing || (game.status !== 'lost' && game.status !== 'gaveup')) return
+    if (!game || game.thing || game.status !== 'gaveup') return
     call({ action: 'reveal', token: game.token })
       .then(({ thing }) => setGame((g) => ({ ...g, thing })))
       .catch((e) => setError(e.message))
@@ -212,11 +217,13 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
         </p>
       </header>
 
-      <div className={styles.meter} aria-label={`${used} of ${MAX} questions asked`}>
+      <div className={styles.meter} aria-label={`${used} questions asked, of a target of ${MAX}`}>
         {Array.from({ length: MAX }, (_, i) => (
           <span key={i} className={`${styles.pip} ${i < used ? styles.pipUsed : ''} ${game?.status === 'won' && i === used - 1 ? styles.pipWon : ''}`} />
         ))}
-        <span className={styles.count}>{lastGuess ? 'Last guess' : `${Math.max(0, MAX - used)} left`}</span>
+        <span className={`${styles.count} ${overtime ? styles.overtimeCount : ''}`}>
+          {overtime ? `${MAX} + ${used - MAX}` : `${MAX - used} left`}
+        </span>
       </div>
 
       <ol className={styles.log} aria-live="polite">
@@ -226,8 +233,8 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
           {game ? <span className={`${styles.answer} ${styles.kind}`}>{cap(game.kind)}</span> : <Thinking />}
         </li>
         {game?.turns.map((t, i) => (
-          <li key={i} className={`${styles.turn} ${t.won ? styles.wonTurn : ''}`}>
-            <span className={styles.num}>{t.final ? '🧩' : i + 1}</span>
+          <li key={i} className={`${styles.turn} ${t.won ? styles.wonTurn : ''} ${i >= MAX ? styles.extra : ''}`}>
+            <span className={styles.num}>{i + 1}</span>
             <span className={styles.q}>{t.q}</span>
             <span className={styles.answers}>
               {t.close && <span className={styles.close}>Close!</span>}
@@ -239,7 +246,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
         ))}
         {pending && (
           <li className={styles.turn}>
-            <span className={styles.num}>{lastGuess ? '🧩' : used + 1}</span>
+            <span className={styles.num}>{used + 1}</span>
             <span className={styles.q}>{pending}</span>
             <Thinking />
           </li>
@@ -248,10 +255,10 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
 
       {error && <p className={styles.error}>{error}</p>}
 
-      {lastGuess && (
+      {overtime && !over && (daily ? game.clue !== null : true) && (
         <div className={styles.cryptic}>
-          <p className={styles.crypticHead}>Out of questions! Here’s a cryptic clue for one last guess</p>
-          <p className={styles.crypticClue}>{game.clue ? `“${game.clue}”` : <Thinking />}</p>
+          <p className={styles.crypticHead}>That’s twenty! Keep going: you’re into overtime{daily ? ', with a cryptic clue' : ''}</p>
+          {daily && <p className={styles.crypticClue}>{game.clue ? `“${game.clue}”` : <Thinking />}</p>}
         </div>
       )}
 
@@ -264,15 +271,13 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               maxLength={160}
-              placeholder={
-                lastGuess ? 'One last guess: what is it?' : used === 0 ? 'Is it something you’d find in a kitchen?' : 'Ask yes or no, this or that, or make a guess'
-              }
+              placeholder={used === 0 ? 'Is it something you’d find in a kitchen?' : 'Ask yes or no, this or that, or make a guess'}
               aria-label="Your question"
               disabled={!!pending || hinting}
               autoComplete="off"
             />
-            <button className={styles.primary} type="submit" disabled={!!pending || !question.trim() || (lastGuess && !game.clue)}>
-              {lastGuess ? 'Guess' : 'Ask'}
+            <button className={styles.primary} type="submit" disabled={!!pending || !question.trim()}>
+              Ask
             </button>
           </form>
           {note && <p className={styles.note}>{note}</p>}
@@ -286,7 +291,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
             </div>
           )}
           <div className={styles.links}>
-            {!lastGuess && <button type="button" className={styles.clue} onClick={hint} disabled={!!pending || hinting || hintsLeft <= 0}>
+            <button type="button" className={styles.clue} onClick={hint} disabled={!!pending || hinting || hintsLeft <= 0}>
               {hinting ? (
                 <>Thinking of a good question <Thinking /></>
               ) : hintsLeft > 0 ? (
@@ -294,7 +299,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
               ) : (
                 'No suggestions left'
               )}
-            </button>}
+            </button>
             {used > 0 && (
               <button type="button" className={styles.giveUp} onClick={() => setGame((g) => ({ ...g, status: 'gaveup' }))} disabled={!!pending || hinting}>
                 Give up and show me
@@ -308,13 +313,13 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
         <div className={`${styles.result} ${game.status === 'won' ? styles.resultWon : ''}`}>
           <p className={styles.resultHead}>
             {game.status === 'won'
-              ? game.withClue ? 'Got it with the cryptic clue!' : used === 1 ? 'First time. Are you a mind reader?' : `You got it in ${used}!`
-              : game.status === 'lost' ? (game.clue ? 'So close! Not even the clue cracked it.' : 'That’s twenty. Out of questions!') : 'Fair enough.'}
+              ? used === 1 ? 'First time. Are you a mind reader?' : used <= MAX ? `You got it in ${used}!` : `Got it in ${used}. Overtime counts!`
+              : 'Fair enough.'}
           </p>
           <p className={styles.thing}>
             {game.thing ? <>The answer was <strong>{cap(game.thing)}</strong></> : <Thinking />}
           </p>
-          {game.clue && game.status !== 'won' && <p className={styles.thing}>The clue was “{game.clue}”</p>}
+          {game.clue && <p className={styles.thing}>The clue was “{game.clue}”</p>}
           {daily ? (
             <DailyResult game={game} stats={stats} />
           ) : (
@@ -359,14 +364,14 @@ function DailyResult({ game, stats }) {
 
   return (
     <>
-      <pre className={styles.squares}>{shareText(game).split('\n')[2]}</pre>
+      <pre className={styles.squares}>{shareText(game).split('\n').slice(2, -1).join('\n')}</pre>
       <button type="button" className={styles.primary} onClick={share}>
         {copied ? 'Copied!' : 'Share'}
       </button>
       {stats && (
         <dl className={styles.stats}>
           <div><dt>Played</dt><dd>{stats.played}</dd></div>
-          <div><dt>Solved</dt><dd>{stats.played ? Math.round((stats.won / stats.played) * 100) : 0}%</dd></div>
+          <div><dt>Within 20</dt><dd>{stats.played ? Math.round(((stats.within || 0) / stats.played) * 100) : 0}%</dd></div>
           <div><dt>Streak</dt><dd>{stats.streak}</dd></div>
           <div><dt>Best</dt><dd>{stats.best}</dd></div>
         </dl>

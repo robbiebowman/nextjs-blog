@@ -70,6 +70,8 @@
   background: var(--ink-soft);
   border-color: var(--ink-soft);
 }
+.overtimeCount { color: var(--tq-accent); }
+.extra .num { color: var(--tq-accent); font-weight: 700; }
 .pipWon {
   background: var(--tq-yes);
   border-color: var(--tq-yes);
