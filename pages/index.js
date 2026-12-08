@@ -74,6 +74,7 @@ const work = [
 ]
 
 const games = [
+  { title: 'Twenty Questions', blurb: 'Something new every day. Yes or no?', href: '/twenty-questions' },
   { title: 'One-Shot Wordle', blurb: 'One clue, exactly one answer.', href: '/one-shot-wordle' },
   { title: 'Daily Mini Crossword', blurb: 'A 5×5 with LLM-written clues.', href: '/crossword/daily' },
   { title: 'Taxonomystery', blurb: 'Guess the article from its categories.', href: 'https://www.taxonomystery.com' },
