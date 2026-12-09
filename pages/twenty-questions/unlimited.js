@@ -8,7 +8,7 @@ export default function TwentyQuestionsUnlimitedPage() {
     <Layout>
       <Head>
         <title>Twenty Questions · Unlimited</title>
-        <meta name="description" content="I'm thinking of something. Ask twenty yes-or-no questions, answered by OpenAI's Decisions API." />
+        <meta name="description" content="Can you work out what it is in twenty yes-or-no questions?" />
       </Head>
       <TwentyQuestionsSelector selectedTitle="Unlimited" />
       <TwentyQuestions mode="unlimited" />
