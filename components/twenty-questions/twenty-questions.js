@@ -172,7 +172,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
     try {
       const r = await call({ action: 'ask', token: game.token, question: q })
       if (r.open) {
-        setNote(`“${q}” isn’t a yes-or-no or this-or-that question, so it doesn’t count. Try another.`)
+        setNote('Not a yes-or-no or this-or-that question. Try another.')
         return
       }
       setQuestion('')
@@ -210,11 +210,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
       <header className={styles.header}>
         <h1>Twenty Questions{daily && game?.number ? <span className={styles.number}> #{game.number}</span> : null}</h1>
         {daily && <p className={styles.date}>{prettyDate(game?.date || localDate())}</p>}
-        <p>
-          {daily ? 'I’m thinking of something new every day.' : 'I’m thinking of something.'} Ask me yes-or-no questions, or this-or-that ones (“Is it bigger or smaller than a
-          car?”), and see if you can work out what it is in twenty. Every answer comes from OpenAI’s Decisions API, a
-          model that can’t write a word: it only weighs up the answers it’s offered.
-        </p>
+        <p>Ask yes-or-no or this-or-that questions. Can you get it in twenty?</p>
       </header>
 
       <div className={styles.meter} aria-label={`${used} questions asked, of a target of ${MAX}`}>
@@ -257,7 +253,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
 
       {overtime && !over && (daily ? game.clue !== null : true) && (
         <div className={styles.cryptic}>
-          <p className={styles.crypticHead}>That’s twenty! Keep going: you’re into overtime{daily ? ', with a cryptic clue' : ''}</p>
+          <p className={styles.crypticHead}>Overtime{daily ? '. Here’s a clue:' : ''}</p>
           {daily && <p className={styles.crypticClue}>{game.clue ? `“${game.clue}”` : <Thinking />}</p>}
         </div>
       )}
@@ -271,7 +267,7 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               maxLength={160}
-              placeholder={used === 0 ? 'Is it something you’d find in a kitchen?' : 'Ask yes or no, this or that, or make a guess'}
+              placeholder={used === 0 ? 'Is it something you’d find in a kitchen?' : 'Ask a question or make a guess'}
               aria-label="Your question"
               disabled={!!pending || hinting}
               autoComplete="off"
@@ -293,16 +289,16 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
           <div className={styles.links}>
             <button type="button" className={styles.clue} onClick={hint} disabled={!!pending || hinting || hintsLeft <= 0}>
               {hinting ? (
-                <>Thinking of a good question <Thinking /></>
+                <Thinking />
               ) : hintsLeft > 0 ? (
-                <>Give me a good question <span className={styles.hintsLeft}>{hintsLeft} left</span></>
+                <>Suggest a question <span className={styles.hintsLeft}>{hintsLeft} left</span></>
               ) : (
                 'No suggestions left'
               )}
             </button>
             {used > 0 && (
               <button type="button" className={styles.giveUp} onClick={() => setGame((g) => ({ ...g, status: 'gaveup' }))} disabled={!!pending || hinting}>
-                Give up and show me
+                Give up
               </button>
             )}
           </div>
@@ -311,15 +307,11 @@ export default function TwentyQuestions({ mode = 'unlimited' }) {
 
       {over && (
         <div className={`${styles.result} ${game.status === 'won' ? styles.resultWon : ''}`}>
-          <p className={styles.resultHead}>
-            {game.status === 'won'
-              ? used === 1 ? 'First time. Are you a mind reader?' : used <= MAX ? `You got it in ${used}!` : `Got it in ${used}. Overtime counts!`
-              : 'Fair enough.'}
-          </p>
+          {game.status === 'won' && <p className={styles.resultHead}>Got it in {used}!</p>}
           <p className={styles.thing}>
-            {game.thing ? <>The answer was <strong>{cap(game.thing)}</strong></> : <Thinking />}
+            {game.thing ? <>It was <strong>{cap(game.thing)}</strong></> : <Thinking />}
           </p>
-          {game.clue && <p className={styles.thing}>The clue was “{game.clue}”</p>}
+          {game.clue && <p className={styles.thing}>Clue: “{game.clue}”</p>}
           {daily ? (
             <DailyResult game={game} stats={stats} />
           ) : (
@@ -379,7 +371,7 @@ function DailyResult({ game, stats }) {
       <p className={styles.next}>
         Next puzzle in <span>{left}</span>
         <br />
-        <Link href="/twenty-questions/unlimited">Can’t wait? Play an unlimited game</Link>
+        <Link href="/twenty-questions/unlimited">Play unlimited</Link>
       </p>
     </>
   )
