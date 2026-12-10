@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import styles from './twenty-questions.module.css'
-import { DEFAULT_EFFORT, effortsFor, MAX_TURNS, MODELS } from '../../lib/twenty-questions-models'
+import { DEFAULT_EFFORT, DEFAULT_REFEREE, effortsFor, MAX_TURNS, MODELS } from '../../lib/twenty-questions-models'
 
 const TARGET = 20
 const PASSWORD = 'twenty-questions-ai-password'
@@ -34,7 +34,8 @@ export default function WatchAI() {
   const [choice, setChoice] = useState(MODELS[0].id)
   const [custom, setCustom] = useState('')
   const [effort, setEffort] = useState(DEFAULT_EFFORT)
-  // game: { thing, model, effort, kind, turns: [{ q, answer, choice, close, open, won, servedBy }], status: 'playing'|'won'|'lost' }
+  const [referee, setReferee] = useState(DEFAULT_REFEREE)
+  // game: { thing, model, effort, referee, kind, turns: [{ q, answer, choice, close, open, won, servedBy }], status: 'playing'|'won'|'lost' }
   const [game, setGame] = useState(null)
   const [running, setRunning] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -60,6 +61,7 @@ export default function WatchAI() {
       if (setup) {
         setThing(setup.thing || '')
         if (typeof setup.effort === 'string') setEffort(setup.effort)
+        if (MODELS.some((m) => m.id === setup.referee)) setReferee(setup.referee)
         if (MODELS.some((m) => m.id === setup.model)) setChoice(setup.model)
         else if (setup.model) {
           setChoice(OTHER)
@@ -104,7 +106,7 @@ export default function WatchAI() {
     setError(null)
     try {
       while (!stop.current && g.status === 'playing') {
-        const r = await call({ action: 'step', password, thing: g.thing, model: g.model, effort: g.effort, kind: g.kind, turns: g.turns })
+        const r = await call({ action: 'step', password, thing: g.thing, referee: g.referee, model: g.model, effort: g.effort, kind: g.kind, turns: g.turns })
         if (stop.current) break
         const turns = [...g.turns, { q: r.q, answer: r.answer, choice: r.choice, close: r.close, open: r.open, won: r.guessed, servedBy: r.servedBy }]
         g = { ...g, turns, status: r.guessed ? 'won' : turns.length >= MAX_TURNS ? 'lost' : 'playing' }
@@ -122,12 +124,12 @@ export default function WatchAI() {
     e.preventDefault()
     const secret = thing.trim()
     if (!secret || !model || busy) return
-    localStorage.setItem(SETUP, JSON.stringify({ thing: secret, model, effort }))
+    localStorage.setItem(SETUP, JSON.stringify({ thing: secret, model, effort, referee }))
     setBusy(true)
     setError(null)
     try {
-      const { kind } = await call({ action: 'start', password, thing: secret })
-      const g = { thing: secret, model, effort, kind, turns: [], status: 'playing' }
+      const { kind } = await call({ action: 'start', password, thing: secret, referee })
+      const g = { thing: secret, model, effort, referee, kind, turns: [], status: 'playing' }
       setGame(g)
       play(g)
     } catch (err) {
@@ -215,6 +217,15 @@ export default function WatchAI() {
               ))}
               <option value="">Thinking: model’s default</option>
             </select>
+            <select className={styles.input} value={referee} onChange={(e) => setReferee(e.target.value)} aria-label="Answered by" disabled={busy}>
+              {MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  Answered by {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={styles.ask}>
             <button className={styles.primary} type="submit" disabled={busy || !thing.trim() || !model}>
               Start
             </button>
@@ -227,6 +238,7 @@ export default function WatchAI() {
           <p className={styles.note}>
             <strong>{labelFor(game.model)}</strong>
             {game.effort ? ` (${EFFORT_LABELS[game.effort].toLowerCase()} thinking)` : ''} is guessing <strong>{game.thing}</strong>
+            {game.referee && <span className={styles.via}> · answered by {labelFor(game.referee)}</span>}
           </p>
 
           <div className={styles.meter} aria-label={`${used} questions asked, of a target of ${TARGET}`}>

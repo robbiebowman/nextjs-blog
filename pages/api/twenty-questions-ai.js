@@ -1,16 +1,18 @@
 import { createHash, timingSafeEqual } from 'crypto'
-import { ask, MAX_QUESTION_LENGTH, openingAnswer } from '../../lib/twenty-questions'
+import { MAX_QUESTION_LENGTH } from '../../lib/twenty-questions'
 import { nextQuestion } from '../../lib/twenty-questions-player'
-import { MAX_TURNS, validEffort, validModel } from '../../lib/twenty-questions-models'
+import { refereeAnswer, refereeOpening } from '../../lib/twenty-questions-referee'
+import { DEFAULT_REFEREE, MAX_TURNS, MODELS, REFEREE_EFFORT, validEffort, validModel } from '../../lib/twenty-questions-models'
 
 /*
  * Watch an AI play: the visitor picks the secret and the model, and the page
- * asks for one turn at a time. Every turn costs model calls, so all of it is
- * behind TWENTY_QUESTIONS_AI_PASSWORD; with that unset, it's switched off.
+ * asks for one turn at a time. A chat model (the referee) answers, not the
+ * Decisions API the daily game uses. Every turn costs two model calls, so all
+ * of it is behind TWENTY_QUESTIONS_AI_PASSWORD; with that unset, it's off.
  *
- * POST { action: 'check', password }                         → { ok: true }
- * POST { action: 'start', password, thing }                  → { kind }
- * POST { action: 'step', password, thing, model, effort, kind, turns } → { q, answer, choice, close, guessed, open, servedBy }
+ * POST { action: 'check', password }                                   → { ok: true }
+ * POST { action: 'start', password, thing, referee }                   → { kind }
+ * POST { action: 'step', password, thing, referee, model, effort, kind, turns } → { q, answer, choice, close, guessed, open, servedBy }
  */
 
 // A turn at high effort can think for a while
@@ -34,7 +36,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   if (!process.env.TWENTY_QUESTIONS_AI_PASSWORD) return res.status(503).json({ error: 'This isn’t switched on.' })
 
-  const { action, password, thing, model, effort = '', kind, turns } = req.body || {}
+  const { action, password, thing, model, effort = '', kind, turns, referee = DEFAULT_REFEREE } = req.body || {}
   if (!passwordOk(password)) return res.status(401).json({ error: 'Wrong password.' })
 
   try {
@@ -43,7 +45,9 @@ export default async function handler(req, res) {
     const secret = cleanThing(thing)
     if (!secret || secret.length > 60) return res.status(400).json({ error: 'Choose a secret thing of up to 60 characters.' })
 
-    if (action === 'start') return res.status(200).json({ kind: await openingAnswer(secret) })
+    if (!MODELS.some((m) => m.id === referee)) return res.status(400).json({ error: 'Choose a model to answer.' })
+
+    if (action === 'start') return res.status(200).json({ kind: await refereeOpening(referee, REFEREE_EFFORT, secret) })
 
     if (action === 'step') {
       if (!validModel(model)) return res.status(400).json({ error: 'That isn’t a model name.' })
@@ -57,7 +61,7 @@ export default async function handler(req, res) {
         open: !!t?.open,
       }))
       const { question, servedBy } = await nextQuestion(model, effort, String(kind).slice(0, 20), history)
-      const r = await ask(secret, question)
+      const r = await refereeAnswer(referee, REFEREE_EFFORT, secret, question)
       const guessed = !!r.guessed
       return res.status(200).json({
         q: question,
