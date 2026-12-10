@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import styles from './twenty-questions.module.css'
-import { MAX_TURNS, MODELS } from '../../lib/twenty-questions-models'
+import { DEFAULT_EFFORT, effortsFor, MAX_TURNS, MODELS } from '../../lib/twenty-questions-models'
 
 const TARGET = 20
 const PASSWORD = 'twenty-questions-ai-password'
@@ -11,6 +11,7 @@ const OPENING = 'Is it animal, vegetable, mineral or other?'
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 const answerClass = { Yes: 'yes', Usually: 'usually', Sometimes: 'sometimes', Rarely: 'rarely', No: 'no' }
 const labelFor = (id) => MODELS.find((m) => m.id === id)?.label || id
+const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
 class Unauthorised extends Error {}
 
@@ -32,7 +33,8 @@ export default function WatchAI() {
   const [thing, setThing] = useState('')
   const [choice, setChoice] = useState(MODELS[0].id)
   const [custom, setCustom] = useState('')
-  // game: { thing, model, kind, turns: [{ q, answer, choice, close, open, won, servedBy }], status: 'playing'|'won'|'lost' }
+  const [effort, setEffort] = useState(DEFAULT_EFFORT)
+  // game: { thing, model, effort, kind, turns: [{ q, answer, choice, close, open, won, servedBy }], status: 'playing'|'won'|'lost' }
   const [game, setGame] = useState(null)
   const [running, setRunning] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -40,6 +42,11 @@ export default function WatchAI() {
   const stop = useRef(false)
 
   const model = choice === OTHER ? custom.trim() : choice
+  const efforts = effortsFor(model)
+  // A level the newly chosen model doesn't have drops to the default
+  useEffect(() => {
+    if (effort && !efforts.includes(effort)) setEffort(DEFAULT_EFFORT)
+  }, [model])
 
   // The password lasts as long as the tab; the last secret and model, longer
   useEffect(() => {
@@ -52,6 +59,7 @@ export default function WatchAI() {
       const setup = JSON.parse(localStorage.getItem(SETUP))
       if (setup) {
         setThing(setup.thing || '')
+        if (typeof setup.effort === 'string') setEffort(setup.effort)
         if (MODELS.some((m) => m.id === setup.model)) setChoice(setup.model)
         else if (setup.model) {
           setChoice(OTHER)
@@ -96,7 +104,7 @@ export default function WatchAI() {
     setError(null)
     try {
       while (!stop.current && g.status === 'playing') {
-        const r = await call({ action: 'step', password, thing: g.thing, model: g.model, kind: g.kind, turns: g.turns })
+        const r = await call({ action: 'step', password, thing: g.thing, model: g.model, effort: g.effort, kind: g.kind, turns: g.turns })
         if (stop.current) break
         const turns = [...g.turns, { q: r.q, answer: r.answer, choice: r.choice, close: r.close, open: r.open, won: r.guessed, servedBy: r.servedBy }]
         g = { ...g, turns, status: r.guessed ? 'won' : turns.length >= MAX_TURNS ? 'lost' : 'playing' }
@@ -114,12 +122,12 @@ export default function WatchAI() {
     e.preventDefault()
     const secret = thing.trim()
     if (!secret || !model || busy) return
-    localStorage.setItem(SETUP, JSON.stringify({ thing: secret, model }))
+    localStorage.setItem(SETUP, JSON.stringify({ thing: secret, model, effort }))
     setBusy(true)
     setError(null)
     try {
       const { kind } = await call({ action: 'start', password, thing: secret })
-      const g = { thing: secret, model, kind, turns: [], status: 'playing' }
+      const g = { thing: secret, model, effort, kind, turns: [], status: 'playing' }
       setGame(g)
       play(g)
     } catch (err) {
@@ -197,6 +205,16 @@ export default function WatchAI() {
                 disabled={busy}
               />
             )}
+          </div>
+          <div className={styles.ask}>
+            <select className={styles.input} value={effort} onChange={(e) => setEffort(e.target.value)} aria-label="Thinking" disabled={busy}>
+              {efforts.map((e) => (
+                <option key={e} value={e}>
+                  Thinking: {EFFORT_LABELS[e]}
+                </option>
+              ))}
+              <option value="">Thinking: model’s default</option>
+            </select>
             <button className={styles.primary} type="submit" disabled={busy || !thing.trim() || !model}>
               Start
             </button>
@@ -207,7 +225,8 @@ export default function WatchAI() {
       {game && (
         <>
           <p className={styles.note}>
-            <strong>{labelFor(game.model)}</strong> is guessing <strong>{game.thing}</strong>
+            <strong>{labelFor(game.model)}</strong>
+            {game.effort ? ` (${EFFORT_LABELS[game.effort].toLowerCase()} thinking)` : ''} is guessing <strong>{game.thing}</strong>
           </p>
 
           <div className={styles.meter} aria-label={`${used} questions asked, of a target of ${TARGET}`}>

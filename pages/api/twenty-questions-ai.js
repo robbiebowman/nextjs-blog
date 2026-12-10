@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from 'crypto'
 import { ask, MAX_QUESTION_LENGTH, openingAnswer } from '../../lib/twenty-questions'
 import { nextQuestion } from '../../lib/twenty-questions-player'
-import { MAX_TURNS, validModel } from '../../lib/twenty-questions-models'
+import { MAX_TURNS, validEffort, validModel } from '../../lib/twenty-questions-models'
 
 /*
  * Watch an AI play: the visitor picks the secret and the model, and the page
@@ -10,8 +10,11 @@ import { MAX_TURNS, validModel } from '../../lib/twenty-questions-models'
  *
  * POST { action: 'check', password }                         → { ok: true }
  * POST { action: 'start', password, thing }                  → { kind }
- * POST { action: 'step', password, thing, model, kind, turns } → { q, answer, choice, close, guessed, open, servedBy }
+ * POST { action: 'step', password, thing, model, effort, kind, turns } → { q, answer, choice, close, guessed, open, servedBy }
  */
+
+// A turn at high effort can think for a while
+export const config = { maxDuration: 60 }
 
 const digest = (s) => createHash('sha256').update(String(s)).digest()
 
@@ -31,7 +34,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
   if (!process.env.TWENTY_QUESTIONS_AI_PASSWORD) return res.status(503).json({ error: 'This isn’t switched on.' })
 
-  const { action, password, thing, model, kind, turns } = req.body || {}
+  const { action, password, thing, model, effort = '', kind, turns } = req.body || {}
   if (!passwordOk(password)) return res.status(401).json({ error: 'Wrong password.' })
 
   try {
@@ -44,6 +47,7 @@ export default async function handler(req, res) {
 
     if (action === 'step') {
       if (!validModel(model)) return res.status(400).json({ error: 'That isn’t a model name.' })
+      if (!validEffort(model, effort)) return res.status(400).json({ error: 'That model can’t think at that level.' })
       if (typeof kind !== 'string' || !kind || !Array.isArray(turns)) return res.status(400).json({ error: 'Start a game first.' })
       if (turns.length >= MAX_TURNS) return res.status(400).json({ error: `That’s ${MAX_TURNS} questions: the game is over.` })
       const history = turns.map((t) => ({
@@ -52,7 +56,7 @@ export default async function handler(req, res) {
         close: !!t?.close,
         open: !!t?.open,
       }))
-      const { question, servedBy } = await nextQuestion(model, String(kind).slice(0, 20), history)
+      const { question, servedBy } = await nextQuestion(model, effort, String(kind).slice(0, 20), history)
       const r = await ask(secret, question)
       const guessed = !!r.guessed
       return res.status(200).json({
