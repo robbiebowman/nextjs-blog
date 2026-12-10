@@ -390,3 +390,9 @@
 @media (prefers-reduced-motion: reduce) {
   .turn, .result { animation: none; }
 }
+
+/* watch an AI play: a turn answered by a fallback model */
+.via {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
