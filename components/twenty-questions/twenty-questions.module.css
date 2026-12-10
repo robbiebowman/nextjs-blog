@@ -151,6 +151,7 @@
 .sometimes { color: var(--tq-sometimes); }
 .rarely { color: var(--tq-rarely); }
 .no { background: var(--tq-no); border-color: var(--tq-no); color: #fff; }
+.unclear { border-style: dashed; color: var(--muted); }
 :global([data-theme='night']) .yes,
 :global([data-theme='night']) .no { color: #10131f; }
 .close {
@@ -389,4 +390,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .turn, .result { animation: none; }
+}
+
+/* watch an AI play: a turn answered by a fallback model */
+.via {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
