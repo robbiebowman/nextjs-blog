@@ -68,7 +68,7 @@ export default async function handler(req, res) {
       const q = String(question || '').trim().replace(/\s+/g, ' ')
       if (!q) return res.status(400).json({ error: 'Ask a question first.' })
       if (q.length > MAX_QUESTION_LENGTH) return res.status(400).json({ error: 'Keep it shorter than that.' })
-      const { p, ...result } = await ask(thing, q)
+      const result = await ask(thing, q)
       return res.status(200).json({ ...result, ...(result.guessed ? { thing } : {}) })
     }
 

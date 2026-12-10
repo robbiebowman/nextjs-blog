@@ -9,7 +9,7 @@ const OTHER = 'other'
 const OPENING = 'Is it animal, vegetable, mineral or other?'
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
-const answerClass = { Yes: 'yes', Usually: 'usually', Sometimes: 'sometimes', Rarely: 'rarely', No: 'no' }
+const answerClass = { Yes: 'yes', Usually: 'usually', Sometimes: 'sometimes', Rarely: 'rarely', No: 'no', Depends: 'unclear', 'Not sure': 'unclear' }
 const labelFor = (id) => MODELS.find((m) => m.id === id)?.label || id
 const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 

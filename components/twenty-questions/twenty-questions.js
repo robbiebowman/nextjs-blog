@@ -10,7 +10,7 @@ const OPENING = 'Is it animal, vegetable, mineral or other?'
 const STARTERS = ['Is it alive?', 'Is it bigger or smaller than a loaf of bread?', 'Would you find it indoors or outdoors?', 'Is it real or made up?']
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1)
-const answerClass = { Yes: 'yes', Usually: 'usually', Sometimes: 'sometimes', Rarely: 'rarely', No: 'no' }
+const answerClass = { Yes: 'yes', Usually: 'usually', Sometimes: 'sometimes', Rarely: 'rarely', No: 'no', Depends: 'unclear', 'Not sure': 'unclear' }
 
 // The player's own date, so the puzzle turns over at their midnight
 function localDate(d = new Date()) {
@@ -54,7 +54,7 @@ function recordDaily(game) {
 // For showing off: how it went, in a line and rows of squares
 function shareText(game) {
   const marks = game.turns.map((t) =>
-    t.won ? '✅' : t.choice ? '🟦' : t.answer === 'Yes' || t.answer === 'Usually' ? '🟩' : t.answer === 'Sometimes' ? '🟨' : '🟥'
+    t.won ? '✅' : t.choice ? '🟦' : t.answer === 'Yes' || t.answer === 'Usually' ? '🟩' : t.answer === 'Sometimes' ? '🟨' : t.answer === 'Depends' || t.answer === 'Not sure' ? '⬜' : '🟥'
   )
   // Rows of five, but a lone square at the end joins the row before it
   const rows = []

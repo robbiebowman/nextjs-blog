@@ -151,6 +151,7 @@
 .sometimes { color: var(--tq-sometimes); }
 .rarely { color: var(--tq-rarely); }
 .no { background: var(--tq-no); border-color: var(--tq-no); color: #fff; }
+.unclear { border-style: dashed; color: var(--muted); }
 :global([data-theme='night']) .yes,
 :global([data-theme='night']) .no { color: #10131f; }
 .close {
